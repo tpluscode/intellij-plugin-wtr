@@ -1,0 +1,81 @@
+package com.github.tpluscode.wtr
+
+import com.intellij.openapi.fileChooser.FileChooserDescriptor
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.options.SettingsEditor
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.TextBrowseFolderListener
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.util.ui.FormBuilder
+import javax.swing.JComponent
+import javax.swing.JTextField
+
+class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunConfiguration>() {
+    private val nodeInterpreter = JTextField()
+    private val workingDirectory = TextFieldWithBrowseButton()
+    private val runnerScript = TextFieldWithBrowseButton()
+    private val configPath = TextFieldWithBrowseButton()
+    private val files = JTextField()
+    private val group = JTextField()
+    private val browserSelection = ComboBox(WtrBrowserSelection.entries.toTypedArray())
+    private val additionalArguments = JTextField()
+
+    init {
+        workingDirectory.addBrowseFolderListener(
+            TextBrowseFolderListener(
+                FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Select Working Directory"),
+                project,
+            ),
+        )
+        runnerScript.addBrowseFolderListener(
+            TextBrowseFolderListener(
+                FileChooserDescriptor(true, false, false, false, false, false)
+                    .withTitle("Select Web Test Runner Entry Script"),
+                project,
+            ),
+        )
+        configPath.addBrowseFolderListener(
+            TextBrowseFolderListener(
+                FileChooserDescriptor(true, false, false, false, false, false).withTitle("Select WTR Config File"),
+                project,
+            ),
+        )
+    }
+
+    override fun resetEditorFrom(configuration: WtrRunConfiguration) {
+        val options = configuration.options
+        nodeInterpreter.text = options.nodeInterpreter
+        workingDirectory.text = options.workingDirectory
+        runnerScript.text = options.runnerScript
+        configPath.text = options.configPath
+        files.text = options.files
+        group.text = options.group
+        browserSelection.selectedItem = runCatching { WtrBrowserSelection.valueOf(options.browserSelection) }
+            .getOrDefault(WtrBrowserSelection.INHERIT)
+        additionalArguments.text = options.additionalArguments
+    }
+
+    override fun applyEditorTo(configuration: WtrRunConfiguration) {
+        val options = configuration.options
+        options.nodeInterpreter = nodeInterpreter.text
+        options.workingDirectory = workingDirectory.text
+        options.runnerScript = runnerScript.text
+        options.configPath = configPath.text
+        options.files = files.text
+        options.group = group.text
+        options.browserSelection = (browserSelection.selectedItem as WtrBrowserSelection).name
+        options.additionalArguments = additionalArguments.text
+    }
+
+    override fun createEditor(): JComponent = FormBuilder.createFormBuilder()
+        .addLabeledComponent("Node interpreter (path or command):", nodeInterpreter)
+        .addLabeledComponent("Working directory:", workingDirectory)
+        .addLabeledComponent("WTR entry script:", runnerScript)
+        .addLabeledComponent("WTR config (optional):", configPath)
+        .addLabeledComponent("Test files or globs:", files)
+        .addLabeledComponent("Test group:", group)
+        .addLabeledComponent("Browser:", browserSelection)
+        .addLabeledComponent("Additional arguments:", additionalArguments)
+        .panel
+}

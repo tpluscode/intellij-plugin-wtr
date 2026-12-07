@@ -1,5 +1,8 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
+val platformType = providers.gradleProperty("platformType").orElse("WS")
+val platformVersion = providers.gradleProperty("platformVersion").orElse("2026.2.5.1")
+
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.changelog")
@@ -12,7 +15,7 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        intellijIdea("2026.2.5.1")
+        create(platformType, platformVersion)
         testFramework(TestFrameworkType.Platform)
 
         // Add plugin dependencies for compilation here:
