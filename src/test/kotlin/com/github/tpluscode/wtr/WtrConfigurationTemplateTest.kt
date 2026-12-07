@@ -17,6 +17,7 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         assertEquals("", configuration.options.files)
         assertEquals("", configuration.options.group)
         assertEquals(WtrBrowserSelection.INHERIT.name, configuration.options.browserSelection)
+        assertEquals(false, configuration.options.updateSnapshots)
         assertEquals("", configuration.options.additionalArguments)
     }
 
@@ -25,6 +26,7 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         val configuration = factory.createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
         configuration.options.nodeInterpreter = "/custom/node/bin/node"
         configuration.options.nodeOptions = "--max-old-space-size=4096"
+        configuration.options.updateSnapshots = true
         val state = Element("configuration")
 
         configuration.writeExternal(state)
@@ -34,5 +36,6 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
 
         assertEquals("/custom/node/bin/node", restored.options.nodeInterpreter)
         assertEquals("--max-old-space-size=4096", restored.options.nodeOptions)
+        assertEquals(true, restored.options.updateSnapshots)
     }
 }

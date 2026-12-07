@@ -10,6 +10,7 @@ import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterField
 import com.intellij.util.ui.FormBuilder
 import javax.swing.JComponent
+import javax.swing.JCheckBox
 import javax.swing.JTextField
 
 class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunConfiguration>() {
@@ -21,6 +22,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     private val files = JTextField()
     private val group = JTextField()
     private val browserSelection = ComboBox(WtrBrowserSelection.entries.toTypedArray())
+    private val updateSnapshots = JCheckBox("Update snapshots (--update-snapshots)")
     private val additionalArguments = JTextField()
 
     init {
@@ -56,6 +58,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         group.text = options.group
         browserSelection.selectedItem = runCatching { WtrBrowserSelection.valueOf(options.browserSelection) }
             .getOrDefault(WtrBrowserSelection.INHERIT)
+        updateSnapshots.isSelected = options.updateSnapshots
         additionalArguments.text = options.additionalArguments
     }
 
@@ -69,6 +72,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         options.files = files.text
         options.group = group.text
         options.browserSelection = (browserSelection.selectedItem as WtrBrowserSelection).name
+        options.updateSnapshots = updateSnapshots.isSelected
         options.additionalArguments = additionalArguments.text
     }
 
@@ -81,6 +85,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         .addLabeledComponent("Test files or globs:", files)
         .addLabeledComponent("Test group:", group)
         .addLabeledComponent("Browser:", browserSelection)
+        .addComponent(updateSnapshots)
         .addLabeledComponent("Additional arguments:", additionalArguments)
         .panel
 }

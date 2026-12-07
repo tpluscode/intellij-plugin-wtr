@@ -75,6 +75,28 @@ class WtrReporterConfigBridgeTest {
         deleteDirectory(workingDirectory)
     }
 
+    @Test
+    fun `failed test config pins selected files and rejects configured groups or a different root`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(workingDirectory.resolve("web-test-runner.config.mjs"), "export default { files: 'test/**/*.js' };")
+
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf("test/failing.test.js"),
+            false,
+        )
+        val generatedConfig = Files.readString(bridge.configFile)
+
+        assertTrue(generatedConfig.contains("files: [\"test/failing.test.js\"]"))
+        assertTrue(generatedConfig.contains("updateSnapshots: false"))
+        assertTrue(generatedConfig.contains("config.groups !== undefined"))
+        assertTrue(generatedConfig.contains("path.resolve(config.rootDir)"))
+        bridge.close()
+        deleteDirectory(workingDirectory)
+    }
+
     private fun deleteDirectory(directory: Path) {
         Files.walk(directory).use { paths ->
             paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)

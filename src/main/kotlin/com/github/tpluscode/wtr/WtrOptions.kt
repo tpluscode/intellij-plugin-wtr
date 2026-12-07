@@ -14,6 +14,7 @@ class WtrOptions : RunConfigurationOptions() {
     private val groupProperty: StoredProperty<String?> = string("").provideDelegate(this, "group")
     private val browserSelectionProperty: StoredProperty<String?> =
         string(WtrBrowserSelection.INHERIT.name).provideDelegate(this, "browserSelection")
+    private val updateSnapshotsProperty: StoredProperty<Boolean> = property(false).provideDelegate(this, "updateSnapshots")
     private val additionalArgumentsProperty: StoredProperty<String?> = string("").provideDelegate(this, "additionalArguments")
 
     var nodeInterpreter: String
@@ -47,6 +48,10 @@ class WtrOptions : RunConfigurationOptions() {
     var browserSelection: String
         get() = browserSelectionProperty.getValue(this) ?: WtrBrowserSelection.INHERIT.name
         set(value) = browserSelectionProperty.setValue(this, value)
+
+    var updateSnapshots: Boolean
+        get() = updateSnapshotsProperty.getValue(this)
+        set(value) = updateSnapshotsProperty.setValue(this, value)
 
     var additionalArguments: String
         get() = additionalArgumentsProperty.getValue(this).orEmpty()

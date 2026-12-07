@@ -22,7 +22,13 @@ internal class WtrReporterConfigBridge private constructor(
         private const val MANUAL_SETUP_MESSAGE =
             "The IDE test tree cannot safely wrap this WTR configuration. Add the bundled reporter manually; see the WTR test-tree setup in the README."
 
-        fun create(workingDirectory: Path, configuredConfigPath: String, additionalArguments: String): WtrReporterConfigBridge {
+        fun create(
+            workingDirectory: Path,
+            configuredConfigPath: String,
+            additionalArguments: String,
+            filesOverride: List<String>? = null,
+            updateSnapshotsOverride: Boolean? = null,
+        ): WtrReporterConfigBridge {
             val extraArguments = try {
                 ParametersListUtil.parse(additionalArguments)
             } catch (exception: IllegalArgumentException) {
@@ -41,7 +47,10 @@ internal class WtrReporterConfigBridge private constructor(
                 } ?: throw IllegalStateException("The bundled WTR reporter resource is missing.")
 
                 val generatedConfig = temporaryDirectory.resolve("web-test-runner.config.mjs")
-                Files.writeString(generatedConfig, generateConfig(reporterFile, userConfig, workingDirectory))
+                Files.writeString(
+                    generatedConfig,
+                    generateConfig(reporterFile, userConfig, workingDirectory, filesOverride, updateSnapshotsOverride),
+                )
                 return WtrReporterConfigBridge(generatedConfig, temporaryDirectory)
             } catch (exception: Exception) {
                 deleteDirectory(temporaryDirectory)
@@ -66,12 +75,32 @@ internal class WtrReporterConfigBridge private constructor(
             return candidates.singleOrNull()
         }
 
-        private fun generateConfig(reporterFile: Path, userConfig: Path?, workingDirectory: Path): String {
+        private fun generateConfig(
+            reporterFile: Path,
+            userConfig: Path?,
+            workingDirectory: Path,
+            filesOverride: List<String>?,
+            updateSnapshotsOverride: Boolean?,
+        ): String {
             val userConfigImport = userConfig?.let { "const configModule = await import(${jsString(it.toUri().toASCIIString())});" }
                 ?: "const configModule = { default: {} };"
+            val rerunChecks = if (filesOverride == null) "" else """
+                if (config.groups !== undefined && config.groups !== null && (!Array.isArray(config.groups) || config.groups.length > 0)) {
+                  throw new Error(${jsString(FAILED_RERUN_UNSAFE_MESSAGE)});
+                }
+                if (config.rootDir != null && path.resolve(config.rootDir) !== ${jsString(workingDirectory.toString())}) {
+                  throw new Error(${jsString(FAILED_RERUN_UNSAFE_MESSAGE)});
+                }
+            """.trimIndent()
+            val filesConfig = filesOverride?.let { files ->
+                "files: ${files.joinToString(prefix = "[", postfix = "]") { jsString(it) }}"
+            }
+            val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
+            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, "reporters").joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};
                 import { createRequire } from 'node:module';
+                import path from 'node:path';
                 import { pathToFileURL } from 'node:url';
 
                 $userConfigImport
@@ -79,6 +108,7 @@ internal class WtrReporterConfigBridge private constructor(
                 if (!config || typeof config !== 'object' || Array.isArray(config) || typeof config === 'function') {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
+                $rerunChecks
                 if (typeof config.groups === 'string' || (Array.isArray(config.groups) && config.groups.some(group => group?.reporters !== undefined))) {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
@@ -101,12 +131,15 @@ internal class WtrReporterConfigBridge private constructor(
 
                 const marker = Symbol.for('pl.t-code.intellij-plugin-wtr.teamcity-reporter');
                 if (!reporters.some(reporter => reporter?.[marker])) reporters.push(createTeamCityReporter());
-                export default { ...config, reporters, rootDir: config.rootDir ?? ${jsString(workingDirectory.toString())} };
+                export default { ...config, $configProperties, rootDir: config.rootDir ?? ${jsString(workingDirectory.toString())} };
             """.trimIndent()
         }
 
         private fun jsString(value: String): String =
             "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")}\""
+
+        private const val FAILED_RERUN_UNSAFE_MESSAGE =
+            "The failed-test rerun cannot safely narrow this WTR configuration. Remove configured groups or set rootDir to the run working directory."
 
         private fun deleteDirectory(directory: Path) {
             runCatching {

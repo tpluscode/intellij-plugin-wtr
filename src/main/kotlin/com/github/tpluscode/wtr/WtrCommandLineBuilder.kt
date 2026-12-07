@@ -32,6 +32,7 @@ object WtrCommandLineBuilder {
         projectBasePath: String?,
         resolvedNodeExecutable: String? = null,
         configPathOverride: Path? = null,
+        filesOverride: List<String>? = null,
     ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
@@ -56,13 +57,16 @@ object WtrCommandLineBuilder {
                 require(Files.isRegularFile(path)) { "WTR config file does not exist: $path" }
             }
         }
-        val filePatterns = parseArguments(options.files, "test file patterns")
+        val filePatterns = filesOverride ?: parseArguments(options.files, "test file patterns")
         val extraArguments = parseArguments(options.additionalArguments, "additional arguments")
         val browserSelection = parseBrowserSelection(options.browserSelection)
 
         validateNoConflict(extraArguments, "--config", configPath != null || configPathOverride != null)
         validateNoConflict(extraArguments, "--group", options.group.isNotBlank())
         validateNoConflict(extraArguments, "--files", filePatterns.isNotEmpty())
+        require(extraArguments.none { it.isOption("--update-snapshots") }) {
+            "Use the Update snapshots checkbox instead of setting --update-snapshots in additional arguments."
+        }
         if (browserSelection != WtrBrowserSelection.INHERIT) {
             require(extraArguments.none { argument -> browserFlags.any { flag -> argument.isOption(flag) } }) {
                 "Additional arguments cannot set a browser launcher when a browser is selected above."
@@ -81,6 +85,7 @@ object WtrCommandLineBuilder {
                 add("--group")
                 add(it)
             }
+            if (options.updateSnapshots) add("--update-snapshots")
             when (browserSelection) {
                 WtrBrowserSelection.INHERIT -> Unit
                 WtrBrowserSelection.PUPPETEER -> add("--puppeteer")

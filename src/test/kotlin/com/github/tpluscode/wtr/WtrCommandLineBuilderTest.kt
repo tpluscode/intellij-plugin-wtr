@@ -52,6 +52,50 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `overrides the broad file selection with failed test files`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            files = "test/**/*.test.js"
+        }
+
+        val command = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            filesOverride = listOf("test/failing.test.js"),
+        )
+
+        assertEquals(
+            listOf(File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath, "test/failing.test.js"),
+            command.arguments,
+        )
+    }
+
+    @Test
+    fun `adds snapshot update flag only when selected`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory)
+
+        val normalRun = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+        options.updateSnapshots = true
+        val snapshotRun = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(false, normalRun.arguments.contains("--update-snapshots"))
+        assertEquals(true, snapshotRun.arguments.contains("--update-snapshots"))
+    }
+
+    @Test
+    fun `rejects snapshot update option in additional arguments`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            additionalArguments = "--update-snapshots"
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+        }
+    }
+
+    @Test
     fun `resolves project and working directory paths and adds selected WTR options`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val packageDirectory = File(projectDirectory, "packages/ui").apply { mkdirs() }

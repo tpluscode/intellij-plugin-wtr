@@ -1,9 +1,10 @@
 package com.github.tpluscode.wtr
 
+import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.ExecutionResult
 import com.intellij.execution.Executor
-import com.intellij.execution.DefaultExecutionResult
+import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.RunConfiguration
@@ -16,18 +17,24 @@ import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.execution.runners.ProgramRunner
+import com.intellij.execution.ui.ConsoleView
 import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
+import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
 import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.javascript.nodejs.interpreter.local.NodeJsLocalInterpreter
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComponentContainer
+import java.nio.file.Path
 
 class WtrRunConfiguration(
     project: Project,
     factory: WtrConfigurationFactory,
     name: String,
 ) : RunConfigurationBase<WtrOptions>(project, factory, name) {
+    private var failedTestFileOverride: List<String>? = null
+
     public override fun getOptions(): WtrOptions = super.getOptions() as WtrOptions
 
     override fun getConfigurationEditor(): SettingsEditor<out RunConfiguration> = WtrSettingsEditor(project)
@@ -47,14 +54,17 @@ class WtrRunConfiguration(
             override fun startProcess(): ProcessHandler {
                 var bridge: WtrReporterConfigBridge? = null
                 try {
-                    val baseCommand = buildCommandLine()
+                    val filesOverride = failedTestFileOverride
+                    val baseCommand = buildCommandLine(filesOverride = filesOverride)
                     val createdBridge = WtrReporterConfigBridge.create(
                         baseCommand.workingDirectory,
                         options.configPath,
                         options.additionalArguments,
+                        filesOverride,
+                        filesOverride?.let { options.updateSnapshots },
                     )
                     bridge = createdBridge
-                    val command = buildCommandLine(createdBridge.configFile)
+                    val command = buildCommandLine(createdBridge.configFile, filesOverride)
                     val commandLine = GeneralCommandLine()
                         .withExePath(command.nodeExecutable)
                         .withWorkDirectory(command.workingDirectory.toFile())
@@ -79,9 +89,24 @@ class WtrRunConfiguration(
             override fun execute(executor: Executor, runner: ProgramRunner<*>): ExecutionResult {
                 val processHandler = startProcess()
                 return try {
-                    val properties = SMTRunnerConsoleProperties(this@WtrRunConfiguration, "Web Test Runner", executor)
+                    val properties = object : SMTRunnerConsoleProperties(this@WtrRunConfiguration, "Web Test Runner", executor) {
+                        override fun createRerunFailedTestsAction(consoleView: ConsoleView): AbstractRerunFailedTestsAction =
+                            WtrRerunFailedTestsAction(consoleView as ComponentContainer)
+                    }
                     val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Web Test Runner", processHandler, properties)
-                    DefaultExecutionResult(console, processHandler, *createActions(console, processHandler, executor))
+                    val testConsole = console as? SMTRunnerConsoleView
+                        ?: throw ExecutionException("Unable to create the Web Test Runner test console.")
+                    val result = DefaultExecutionResult(
+                        console,
+                        processHandler,
+                        *createActions(console, processHandler, executor),
+                    )
+                    registerWtrRerunFailedTestsAction(
+                        properties,
+                        testConsole,
+                        result,
+                    )
+                    result
                 } catch (exception: ExecutionException) {
                     reporterBridge?.close()
                     reporterBridge = null
@@ -94,12 +119,21 @@ class WtrRunConfiguration(
 
     override fun getIcon() = WtrIcons.WTR
 
-    private fun buildCommandLine(configPathOverride: java.nio.file.Path? = null): WtrCommandLine = WtrCommandLineBuilder.build(
+    private fun buildCommandLine(
+        configPathOverride: Path? = null,
+        filesOverride: List<String>? = null,
+    ): WtrCommandLine = WtrCommandLineBuilder.build(
         options,
         project.basePath,
         resolveNodeExecutable(),
         configPathOverride,
+        filesOverride,
     )
+
+    internal fun configureFailedTestRerun(files: List<String>, updateSnapshots: Boolean) {
+        failedTestFileOverride = files
+        options.updateSnapshots = updateSnapshots
+    }
 
     private fun resolveNodeExecutable(): String {
         val referenceName = options.nodeInterpreter.takeIf(String::isNotEmpty)
