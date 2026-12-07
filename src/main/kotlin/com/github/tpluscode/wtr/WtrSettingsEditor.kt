@@ -7,12 +7,14 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.TextBrowseFolderListener
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterField
 import com.intellij.util.ui.FormBuilder
 import javax.swing.JComponent
 import javax.swing.JTextField
 
 class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunConfiguration>() {
-    private val nodeInterpreter = JTextField()
+    private val nodeInterpreter = NodeJsInterpreterField(project, true)
+    private val nodeOptions = JTextField()
     private val workingDirectory = TextFieldWithBrowseButton()
     private val runnerScript = TextFieldWithBrowseButton()
     private val configPath = TextFieldWithBrowseButton()
@@ -45,7 +47,8 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
 
     override fun resetEditorFrom(configuration: WtrRunConfiguration) {
         val options = configuration.options
-        nodeInterpreter.text = options.nodeInterpreter
+        nodeInterpreter.setInterpreterRef(WtrNodeInterpreterReference.create(options.nodeInterpreter))
+        nodeOptions.text = options.nodeOptions
         workingDirectory.text = options.workingDirectory
         runnerScript.text = options.runnerScript
         configPath.text = options.configPath
@@ -58,7 +61,8 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
 
     override fun applyEditorTo(configuration: WtrRunConfiguration) {
         val options = configuration.options
-        options.nodeInterpreter = nodeInterpreter.text
+        options.nodeInterpreter = WtrNodeInterpreterReference.toStoredValue(nodeInterpreter.interpreterRef)
+        options.nodeOptions = nodeOptions.text
         options.workingDirectory = workingDirectory.text
         options.runnerScript = runnerScript.text
         options.configPath = configPath.text
@@ -69,7 +73,8 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     }
 
     override fun createEditor(): JComponent = FormBuilder.createFormBuilder()
-        .addLabeledComponent("Node interpreter (path or command):", nodeInterpreter)
+        .addLabeledComponent(NodeJsInterpreterField.getLabelTextForComponent(), nodeInterpreter)
+        .addLabeledComponent("NODE_OPTIONS:", nodeOptions)
         .addLabeledComponent("Working directory:", workingDirectory)
         .addLabeledComponent("WTR entry script:", runnerScript)
         .addLabeledComponent("WTR config (optional):", configPath)

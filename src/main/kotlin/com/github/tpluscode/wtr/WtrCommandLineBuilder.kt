@@ -9,6 +9,7 @@ data class WtrCommandLine(
     val nodeExecutable: String,
     val workingDirectory: Path,
     val arguments: List<String>,
+    val environmentVariables: Map<String, String> = emptyMap(),
 )
 
 enum class WtrBrowserSelection(private val label: String) {
@@ -26,7 +27,11 @@ object WtrCommandLineBuilder {
 
     private val browserFlags = setOf("--playwright", "--puppeteer", "--browsers")
 
-    fun build(options: WtrOptions, projectBasePath: String?): WtrCommandLine {
+    fun build(
+        options: WtrOptions,
+        projectBasePath: String?,
+        resolvedNodeExecutable: String? = null,
+    ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
             ?.let(Paths::get)
@@ -44,7 +49,7 @@ object WtrCommandLineBuilder {
             "Web Test Runner entry script does not exist: $runnerScript"
         }
 
-        val nodeExecutable = resolveNodeExecutable(options.nodeInterpreter, workingDirectory)
+        val nodeExecutable = resolveNodeExecutable(resolvedNodeExecutable ?: options.nodeInterpreter, workingDirectory)
         val configPath = options.configPath.trim().takeIf(String::isNotEmpty)?.let {
             resolvePath(workingDirectory, it).also { path ->
                 require(Files.isRegularFile(path)) { "WTR config file does not exist: $path" }
@@ -89,7 +94,11 @@ object WtrCommandLineBuilder {
             addAll(extraArguments)
         }
 
-        return WtrCommandLine(nodeExecutable, workingDirectory, arguments)
+        val environmentVariables = options.nodeOptions.takeIf(String::isNotEmpty)
+            ?.let { mapOf("NODE_OPTIONS" to it) }
+            .orEmpty()
+
+        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables)
     }
 
     private fun resolveNodeExecutable(value: String, workingDirectory: Path): String {

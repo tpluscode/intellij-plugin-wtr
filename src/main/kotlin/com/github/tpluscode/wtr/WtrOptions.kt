@@ -5,6 +5,7 @@ import com.intellij.openapi.components.StoredProperty
 
 class WtrOptions : RunConfigurationOptions() {
     private val nodeInterpreterProperty: StoredProperty<String?> = string("node").provideDelegate(this, "nodeInterpreter")
+    private val nodeOptionsProperty: StoredProperty<String?> = string("").provideDelegate(this, "nodeOptions")
     private val workingDirectoryProperty: StoredProperty<String?> = string("").provideDelegate(this, "workingDirectory")
     private val runnerScriptProperty: StoredProperty<String?> =
         string(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).provideDelegate(this, "runnerScript")
@@ -18,6 +19,10 @@ class WtrOptions : RunConfigurationOptions() {
     var nodeInterpreter: String
         get() = nodeInterpreterProperty.getValue(this) ?: "node"
         set(value) = nodeInterpreterProperty.setValue(this, value)
+
+    var nodeOptions: String
+        get() = nodeOptionsProperty.getValue(this).orEmpty()
+        set(value) = nodeOptionsProperty.setValue(this, value)
 
     var workingDirectory: String
         get() = workingDirectoryProperty.getValue(this).orEmpty()

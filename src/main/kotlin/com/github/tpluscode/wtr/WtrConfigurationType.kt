@@ -5,7 +5,6 @@ import com.intellij.execution.configurations.ConfigurationType
 import com.intellij.execution.configurations.ConfigurationTypeBase
 import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.configurations.RunConfigurationOptions
-import com.intellij.icons.AllIcons
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.NotNullLazyValue
 
@@ -13,7 +12,7 @@ class WtrConfigurationType : ConfigurationTypeBase(
     ID,
     "Web Test Runner",
     "Run Web Test Runner tests",
-    NotNullLazyValue.createValue { AllIcons.Nodes.Console },
+    NotNullLazyValue.createValue { WtrIcons.WTR },
 ) {
     init {
         addFactory(WtrConfigurationFactory(this))

@@ -22,6 +22,19 @@ class WtrCommandLineBuilderTest {
         assertEquals("node", command.nodeExecutable)
         assertEquals(projectDirectory.toPath(), command.workingDirectory)
         assertEquals(listOf(File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath), command.arguments)
+        assertEquals(emptyMap<String, String>(), command.environmentVariables)
+    }
+
+    @Test
+    fun `passes NODE_OPTIONS unchanged only when configured`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            nodeOptions = " --max-old-space-size=4096 --trace-warnings "
+        }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(mapOf("NODE_OPTIONS" to options.nodeOptions), command.environmentVariables)
     }
 
     @Test
