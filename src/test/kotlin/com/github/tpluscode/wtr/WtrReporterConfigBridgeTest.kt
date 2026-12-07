@@ -19,13 +19,53 @@ class WtrReporterConfigBridgeTest {
 
         assertTrue(generatedConfig.contains(userConfig.toUri().toASCIIString()))
         assertTrue(generatedConfig.contains("reporters.push(createTeamCityReporter())"))
-        assertTrue(generatedConfig.contains("...config, reporters"))
+        assertTrue(generatedConfig.contains("...config, watch: false, reporters"))
         assertTrue(Files.exists(bridge.configFile))
         assertTrue(Files.readString(userConfig) == originalConfig)
 
         bridge.close()
 
         assertFalse(Files.exists(bridge.configFile))
+        deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `watch checkbox always overrides the config without modifying it`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val originalConfig = "export default { watch: true, reporters: [] };"
+        Files.writeString(userConfig, originalConfig)
+
+        val enabledBridge = WtrReporterConfigBridge.create(workingDirectory, "", "", watchOverride = true)
+        val enabledConfig = Files.readString(enabledBridge.configFile)
+        assertTrue(enabledConfig.contains("watch: true"))
+        runNode(enabledBridge.configFile, """
+            import assert from 'node:assert/strict';
+            const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+            assert.equal(config.watch, true);
+        """.trimIndent())
+        enabledBridge.close()
+
+        val disabledBridge = WtrReporterConfigBridge.create(workingDirectory, "", "", watchOverride = false)
+        val disabledConfig = Files.readString(disabledBridge.configFile)
+        assertTrue(disabledConfig.contains("watch: false"))
+        assertTrue(Files.readString(userConfig) == originalConfig)
+        runNode(disabledBridge.configFile, """
+            import assert from 'node:assert/strict';
+            const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+            assert.equal(config.watch, false);
+        """.trimIndent())
+        disabledBridge.close()
+
+        val defaultBridge = WtrReporterConfigBridge.create(workingDirectory, "", "")
+        val defaultConfig = Files.readString(defaultBridge.configFile)
+        assertTrue(defaultConfig.contains("watch: false"))
+        runNode(defaultBridge.configFile, """
+            import assert from 'node:assert/strict';
+            const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+            assert.equal(config.watch, false);
+        """.trimIndent())
+        defaultBridge.close()
         deleteDirectory(workingDirectory)
     }
 

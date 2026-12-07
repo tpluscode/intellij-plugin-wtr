@@ -1,6 +1,7 @@
 package com.github.tpluscode.wtr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +14,7 @@ class WtrCommandLineBuilderTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
-    fun `inherits WTR defaults when optional overrides are empty`() {
+    fun `defaults to disabling watch when optional overrides are empty`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = optionsWithRunner(projectDirectory)
 
@@ -23,6 +24,40 @@ class WtrCommandLineBuilderTest {
         assertEquals(projectDirectory.toPath(), command.workingDirectory)
         assertEquals(listOf(File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath), command.arguments)
         assertEquals(emptyMap<String, String>(), command.environmentVariables)
+        assertEquals(false, command.watchOverride)
+    }
+
+    @Test
+    fun `watch checkbox overrides WTR config without adding CLI flags`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory)
+
+        options.watchEnabled = true
+        val watchCommand = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+        options.watchEnabled = false
+        val nonWatchCommand = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(true, watchCommand.watchOverride)
+        assertEquals(false, nonWatchCommand.watchOverride)
+        assertFalse(watchCommand.arguments.contains("--watch"))
+        assertFalse(nonWatchCommand.arguments.contains("--no-watch"))
+    }
+
+    @Test
+    fun `rejects conflicting watch flags whether checkbox is selected or not`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        listOf("--watch", "--watch=false", "--no-watch").forEach { flag ->
+            listOf(false, true).forEach { watchEnabled ->
+                val options = optionsWithRunner(projectDirectory).apply {
+                    this.watchEnabled = watchEnabled
+                    additionalArguments = flag
+                }
+
+                assertThrows(IllegalArgumentException::class.java) {
+                    WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+                }
+            }
+        }
     }
 
     @Test

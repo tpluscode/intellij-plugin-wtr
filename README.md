@@ -49,6 +49,10 @@ export default {
 
 The bundled reporter resource is `src/main/resources/reporter.cjs`. It reports completed test runs (not incremental per-file progress), including nested suites, browser/file labels, skipped tests, test failures and session errors. WTR's watch-menu redisplay hook is intentionally not used, so older sessions are not replayed into the test tree.
 
+## Watch mode
+
+The run configuration's **Watch** checkbox is off by default and overrides the WTR config, preventing an unsolicited watch session. Select it to keep the run active and rerun tests when files change. Watch runs use an IDE pseudo-terminal because WTR requires a TTY; ordinary runs remain pipe-based. The temporary config bridge applies this choice without changing the project's configuration, and the reporter processes each completed rerun once without replaying results from previous cycles.
+
 ## Rerunning failed tests and snapshots
 
 Use the IDE's **Rerun Failed Tests** action in the WTR test console to rerun the source files containing failed tests. WTR does not provide a framework-independent individual-test filter, so every test in each selected file runs again. Failed suite containers are resolved from their failed descendants; the action refuses to run when an independent failure has no resolvable file, a test group or additional arguments could broaden selection, or the WTR config uses groups or a different `rootDir`.

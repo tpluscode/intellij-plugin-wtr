@@ -30,10 +30,17 @@ function createTeamCityReporter({ write = message => process.stdout.write(`${mes
       lastReportedTestRun = testRun;
 
       const currentSessions = sessions.filter(candidate => candidate.testRun === testRun);
+      if (currentSessions.length === 0) {
+        emit(write, 'testingFinished');
+        return;
+      }
+
+      emit(write, 'testingStarted');
       const commonRoot = findCommonDirectory(currentSessions.map(session => session.testFile).filter(Boolean));
       for (const session of currentSessions) {
         reportSession(session, write, relativeTestFile(session.testFile, commonRoot));
       }
+      emit(write, 'testingFinished');
     },
   };
 

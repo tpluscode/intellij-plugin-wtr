@@ -25,7 +25,9 @@ test('escapes TeamCity service-message values', () => {
 
   runReporter(reporter, 1, [createSession({ testFile: "a|b'c\n[d]" })]);
 
-  assert.ok(messages[0].startsWith("##teamcity[testSuiteStarted name='a||b|'c|n|[d|] (Chromium)'"));
+  assert.equal(messages[0], '##teamcity[testingStarted]');
+  assert.ok(messages[1].startsWith("##teamcity[testSuiteStarted name='a||b|'c|n|[d|] (Chromium)'"));
+  assert.equal(messages.at(-1), '##teamcity[testingFinished]');
 });
 
 test('reports nested suites, passing, failing and skipped tests', () => {
@@ -84,6 +86,71 @@ test('reports multiple browsers and ignores stale sessions and repeated run call
   assert.ok(messages.some(message => message.includes('Chromium')));
   assert.ok(messages.some(message => message.includes('Firefox')));
   assert.equal(messages.some(message => message.includes('Unknown test file')), false);
+});
+
+test('reports successive watch runs without replaying stale failures', () => {
+  const messages = [];
+  const reporter = createTeamCityReporter({ write: message => messages.push(message) });
+  const failedSession = createSession({
+    testRun: 1,
+    testResults: {
+      name: '',
+      tests: [{ name: 'recovers after a fix', passed: false, skipped: false, error: { message: 'initial failure' } }],
+      suites: [],
+    },
+  });
+  const passingSession = createSession({
+    testRun: 2,
+    testResults: {
+      name: '',
+      tests: [{ name: 'recovers after a fix', passed: true, skipped: false }],
+      suites: [],
+    },
+  });
+
+  runReporter(reporter, 1, [failedSession]);
+  const initialMessageCount = messages.length;
+  runReporter(reporter, 2, [failedSession, passingSession]);
+
+  const subsequentMessages = messages.slice(initialMessageCount);
+  assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testStarted')).length, 1);
+  assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testFailed')).length, 0);
+  assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testFinished')).length, 1);
+});
+
+test('brackets watch cycles so the IDE can finish and reset the test tree', () => {
+  const messages = [];
+  const reporter = createTeamCityReporter({ write: message => messages.push(message) });
+  const failedSession = createSession({
+    testRun: 1,
+    testResults: {
+      name: '',
+      tests: [{ name: 'recovers after a fix', passed: false, skipped: false, error: { message: 'initial failure' } }],
+      suites: [],
+    },
+  });
+  const passingSession = createSession({
+    testRun: 2,
+    testResults: {
+      name: '',
+      tests: [{ name: 'recovers after a fix', passed: true, skipped: false }],
+      suites: [],
+    },
+  });
+
+  runReporter(reporter, 1, [failedSession]);
+  runReporter(reporter, 1, [failedSession]);
+  runReporter(reporter, 2, [failedSession, passingSession]);
+  runReporter(reporter, 3, []);
+
+  assert.deepEqual(messages.filter(message => message.startsWith('##teamcity[testing')), [
+    '##teamcity[testingStarted]',
+    '##teamcity[testingFinished]',
+    '##teamcity[testingStarted]',
+    '##teamcity[testingFinished]',
+    '##teamcity[testingFinished]',
+  ]);
+  assert.equal(messages.filter(message => message.startsWith('##teamcity[testFailed')).length, 1);
 });
 
 test('labels file roots relative to the common directory of executed files', () => {

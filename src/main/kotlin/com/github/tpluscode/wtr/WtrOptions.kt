@@ -3,6 +3,14 @@ package com.github.tpluscode.wtr
 import com.intellij.execution.configurations.RunConfigurationOptions
 import com.intellij.openapi.components.StoredProperty
 
+enum class WtrWatchMode(private val label: String, val override: Boolean?) {
+    INHERIT("Use WTR configuration", null),
+    ON("Enable watch", true),
+    OFF("Disable watch", false);
+
+    override fun toString(): String = label
+}
+
 class WtrOptions : RunConfigurationOptions() {
     private val nodeInterpreterProperty: StoredProperty<String?> = string("node").provideDelegate(this, "nodeInterpreter")
     private val nodeOptionsProperty: StoredProperty<String?> = string("").provideDelegate(this, "nodeOptions")
@@ -16,6 +24,8 @@ class WtrOptions : RunConfigurationOptions() {
     private val groupProperty: StoredProperty<String?> = string("").provideDelegate(this, "group")
     private val browserSelectionProperty: StoredProperty<String?> =
         string(WtrBrowserSelection.INHERIT.name).provideDelegate(this, "browserSelection")
+    private val watchModeProperty: StoredProperty<String?> =
+        string(WtrWatchMode.INHERIT.name).provideDelegate(this, "watchMode")
     private val updateSnapshotsProperty: StoredProperty<Boolean> = property(false).provideDelegate(this, "updateSnapshots")
     private val additionalArgumentsProperty: StoredProperty<String?> = string("").provideDelegate(this, "additionalArguments")
 
@@ -58,6 +68,16 @@ class WtrOptions : RunConfigurationOptions() {
     var browserSelection: String
         get() = browserSelectionProperty.getValue(this) ?: WtrBrowserSelection.INHERIT.name
         set(value) = browserSelectionProperty.setValue(this, value)
+
+    var watchMode: String
+        get() = watchModeProperty.getValue(this) ?: WtrWatchMode.INHERIT.name
+        set(value) = watchModeProperty.setValue(this, value)
+
+    var watchEnabled: Boolean
+        get() = runCatching { WtrWatchMode.valueOf(watchMode).override == true }.getOrDefault(false)
+        set(value) {
+            watchMode = if (value) WtrWatchMode.ON.name else WtrWatchMode.OFF.name
+        }
 
     var updateSnapshots: Boolean
         get() = updateSnapshotsProperty.getValue(this)

@@ -28,6 +28,7 @@ internal class WtrReporterConfigBridge private constructor(
             additionalArguments: String,
             filesOverride: List<String>? = null,
             updateSnapshotsOverride: Boolean? = null,
+            watchOverride: Boolean = false,
         ): WtrReporterConfigBridge {
             val extraArguments = try {
                 ParametersListUtil.parse(additionalArguments)
@@ -55,6 +56,7 @@ internal class WtrReporterConfigBridge private constructor(
                         workingDirectory,
                         filesOverride,
                         updateSnapshotsOverride,
+                        watchOverride,
                     ),
                 )
                 return WtrReporterConfigBridge(generatedConfig, temporaryDirectory)
@@ -87,6 +89,7 @@ internal class WtrReporterConfigBridge private constructor(
             workingDirectory: Path,
             filesOverride: List<String>?,
             updateSnapshotsOverride: Boolean?,
+            watchOverride: Boolean,
         ): String {
             val userConfigImport = userConfig?.let { "const configModule = await import(${jsString(it.toUri().toASCIIString())});" }
                 ?: "const configModule = { default: {} };"
@@ -102,7 +105,8 @@ internal class WtrReporterConfigBridge private constructor(
                 "files: ${files.joinToString(prefix = "[", postfix = "]") { jsString(it) }}"
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
-            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, "reporters")
+            val watchConfig = "watch: $watchOverride"
+            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, watchConfig, "reporters")
                 .joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};

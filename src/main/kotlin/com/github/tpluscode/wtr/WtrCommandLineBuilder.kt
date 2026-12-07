@@ -10,6 +10,7 @@ data class WtrCommandLine(
     val workingDirectory: Path,
     val arguments: List<String>,
     val environmentVariables: Map<String, String> = emptyMap(),
+    val watchOverride: Boolean = false,
 )
 
 enum class WtrBrowserSelection(private val label: String) {
@@ -60,12 +61,16 @@ object WtrCommandLineBuilder {
         val filePatterns = filesOverride ?: parseArguments(options.files, "test file patterns")
         val extraArguments = parseArguments(options.additionalArguments, "additional arguments")
         val browserSelection = parseBrowserSelection(options.browserSelection)
+        val watchOverride = options.watchEnabled
 
         validateNoConflict(extraArguments, "--config", configPath != null || configPathOverride != null)
         validateNoConflict(extraArguments, "--group", options.group.isNotBlank())
         validateNoConflict(extraArguments, "--files", filePatterns.isNotEmpty())
         require(extraArguments.none { it.isOption("--update-snapshots") }) {
             "Use the Update snapshots checkbox instead of setting --update-snapshots in additional arguments."
+        }
+        require(extraArguments.none { it.isOption("--watch") || it.isOption("--no-watch") }) {
+            "Use the Watch checkbox instead of setting --watch or --no-watch in additional arguments."
         }
         if (browserSelection != WtrBrowserSelection.INHERIT) {
             require(extraArguments.none { argument -> browserFlags.any { flag -> argument.isOption(flag) } }) {
@@ -105,7 +110,7 @@ object WtrCommandLineBuilder {
             ?.let { mapOf("NODE_OPTIONS" to it) }
             .orEmpty()
 
-        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables)
+        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables, watchOverride)
     }
 
     private fun resolveNodeExecutable(value: String, workingDirectory: Path): String {
@@ -141,6 +146,7 @@ object WtrCommandLineBuilder {
     } catch (exception: IllegalArgumentException) {
         throw IllegalArgumentException("Unknown browser selection: $value", exception)
     }
+
 
     private fun WtrBrowserSelection.playwrightBrowser(): String = when (this) {
         WtrBrowserSelection.PLAYWRIGHT_CHROMIUM -> "chromium"

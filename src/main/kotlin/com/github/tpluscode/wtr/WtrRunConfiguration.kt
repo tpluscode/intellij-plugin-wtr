@@ -7,6 +7,7 @@ import com.intellij.execution.Executor
 import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.configurations.PtyCommandLine
 import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.configurations.RunConfigurationBase
 import com.intellij.execution.configurations.RunProfileState
@@ -65,10 +66,11 @@ class WtrRunConfiguration(
                         options.additionalArguments,
                         filesOverride,
                         filesOverride?.let { options.updateSnapshots },
+                        baseCommand.watchOverride,
                     )
                     bridge = createdBridge
                     val command = buildCommandLine(createdBridge.configFile, filesOverride)
-                    val commandLine = GeneralCommandLine()
+                    val commandLine = wtrProcessCommandLine(command.watchOverride)
                         .withExePath(command.nodeExecutable)
                         .withWorkDirectory(command.workingDirectory.toFile())
                         .withParameters(command.arguments)
@@ -178,3 +180,6 @@ class WtrRunConfiguration(
         return localInterpreter.interpreterSystemDependentPath
     }
 }
+
+internal fun wtrProcessCommandLine(watchEnabled: Boolean): GeneralCommandLine =
+    if (watchEnabled) PtyCommandLine().withConsoleMode(false) else GeneralCommandLine()

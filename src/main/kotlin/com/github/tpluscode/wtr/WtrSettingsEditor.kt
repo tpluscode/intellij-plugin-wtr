@@ -22,6 +22,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     private val files = JTextField()
     private val group = JTextField()
     private val browserSelection = ComboBox(WtrBrowserSelection.entries.toTypedArray())
+    private val watch = JCheckBox("Watch")
     private val updateSnapshots = JCheckBox("Update snapshots (--update-snapshots)")
     private val additionalArguments = JTextField()
 
@@ -58,6 +59,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         group.text = options.group
         browserSelection.selectedItem = runCatching { WtrBrowserSelection.valueOf(options.browserSelection) }
             .getOrDefault(WtrBrowserSelection.INHERIT)
+        watch.isSelected = options.watchEnabled
         updateSnapshots.isSelected = options.updateSnapshots
         additionalArguments.text = options.additionalArguments
     }
@@ -72,6 +74,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         options.files = files.text
         options.group = group.text
         options.browserSelection = (browserSelection.selectedItem as WtrBrowserSelection).name
+        options.watchEnabled = watch.isSelected
         options.updateSnapshots = updateSnapshots.isSelected
         options.additionalArguments = additionalArguments.text
     }
@@ -85,6 +88,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         .addLabeledComponent("Test files or globs:", files)
         .addLabeledComponent("Test group:", group)
         .addLabeledComponent("Browser:", browserSelection)
+        .addComponent(watch)
         .addComponent(updateSnapshots)
         .addLabeledComponent("Additional arguments:", additionalArguments)
         .panel
