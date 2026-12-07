@@ -49,7 +49,13 @@ internal class WtrReporterConfigBridge private constructor(
                 val generatedConfig = temporaryDirectory.resolve("web-test-runner.config.mjs")
                 Files.writeString(
                     generatedConfig,
-                    generateConfig(reporterFile, userConfig, workingDirectory, filesOverride, updateSnapshotsOverride),
+                    generateConfig(
+                        reporterFile,
+                        userConfig,
+                        workingDirectory,
+                        filesOverride,
+                        updateSnapshotsOverride,
+                    ),
                 )
                 return WtrReporterConfigBridge(generatedConfig, temporaryDirectory)
             } catch (exception: Exception) {
@@ -86,17 +92,18 @@ internal class WtrReporterConfigBridge private constructor(
                 ?: "const configModule = { default: {} };"
             val rerunChecks = if (filesOverride == null) "" else """
                 if (config.groups !== undefined && config.groups !== null && (!Array.isArray(config.groups) || config.groups.length > 0)) {
-                  throw new Error(${jsString(FAILED_RERUN_UNSAFE_MESSAGE)});
+                  throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
                 }
                 if (config.rootDir != null && path.resolve(config.rootDir) !== ${jsString(workingDirectory.toString())}) {
-                  throw new Error(${jsString(FAILED_RERUN_UNSAFE_MESSAGE)});
+                  throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
                 }
             """.trimIndent()
             val filesConfig = filesOverride?.let { files ->
                 "files: ${files.joinToString(prefix = "[", postfix = "]") { jsString(it) }}"
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
-            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, "reporters").joinToString(", ")
+            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, "reporters")
+                .joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};
                 import { createRequire } from 'node:module';
@@ -138,8 +145,8 @@ internal class WtrReporterConfigBridge private constructor(
         private fun jsString(value: String): String =
             "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")}\""
 
-        private const val FAILED_RERUN_UNSAFE_MESSAGE =
-            "The failed-test rerun cannot safely narrow this WTR configuration. Remove configured groups or set rootDir to the run working directory."
+        private const val FILE_SCOPE_UNSAFE_MESSAGE =
+            "The file-scoped WTR run cannot safely narrow this configuration. Remove configured groups or set rootDir to the run working directory."
 
         private fun deleteDirectory(directory: Path) {
             runCatching {

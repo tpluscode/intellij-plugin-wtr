@@ -6,6 +6,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.actionSystem.Presentation
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,6 +18,14 @@ class WtrRerunScopeNotificationTest : BasePlatformTestCase() {
         assertTrue(notification?.content.orEmpty().contains("all tests in 2 file(s)"))
         assertTrue(notification?.content.orEmpty().contains("may affect passing tests"))
         assertFalse(WtrRerunScopeNotification.isSuppressed(myFixture.project))
+    }
+
+    fun testGutterRunNotificationExplainsWholeFileAndSnapshotScope() {
+        val notification = WtrRerunScopeNotification.createFileRunNotification(myFixture.project, true)
+
+        assertEquals("Web Test Runner runs whole files", notification?.title)
+        assertTrue(notification?.content.orEmpty().contains("this run will run all tests in 1 file(s)"))
+        assertTrue(notification?.content.orEmpty().contains("may affect passing tests"))
     }
 
     fun testDontShowAgainActionSuppressesFutureNotifications() {
@@ -35,5 +44,6 @@ class WtrRerunScopeNotificationTest : BasePlatformTestCase() {
 
         assertTrue(WtrRerunScopeNotification.isSuppressed(myFixture.project))
         assertNull(WtrRerunScopeNotification.createNotification(myFixture.project, 1, false))
+        assertNull(WtrRerunScopeNotification.createFileRunNotification(myFixture.project, false))
     }
 }

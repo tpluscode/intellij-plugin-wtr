@@ -11,6 +11,8 @@ class WtrOptions : RunConfigurationOptions() {
         string(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).provideDelegate(this, "runnerScript")
     private val configPathProperty: StoredProperty<String?> = string("").provideDelegate(this, "configPath")
     private val filesProperty: StoredProperty<String?> = string("").provideDelegate(this, "files")
+    private val mochaTestFileProperty: StoredProperty<String?> = string("").provideDelegate(this, "mochaTestFile")
+    private val mochaGrepProperty: StoredProperty<String?> = string("").provideDelegate(this, "mochaGrep")
     private val groupProperty: StoredProperty<String?> = string("").provideDelegate(this, "group")
     private val browserSelectionProperty: StoredProperty<String?> =
         string(WtrBrowserSelection.INHERIT.name).provideDelegate(this, "browserSelection")
@@ -40,6 +42,14 @@ class WtrOptions : RunConfigurationOptions() {
     var files: String
         get() = filesProperty.getValue(this).orEmpty()
         set(value) = filesProperty.setValue(this, value)
+
+    var mochaTestFile: String
+        get() = mochaTestFileProperty.getValue(this).orEmpty()
+        set(value) = mochaTestFileProperty.setValue(this, value)
+
+    var mochaGrep: String
+        get() = mochaGrepProperty.getValue(this).orEmpty()
+        set(value) = mochaGrepProperty.setValue(this, value)
 
     var group: String
         get() = groupProperty.getValue(this).orEmpty()

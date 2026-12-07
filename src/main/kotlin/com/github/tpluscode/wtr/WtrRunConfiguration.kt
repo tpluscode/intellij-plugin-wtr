@@ -21,6 +21,7 @@ import com.intellij.execution.ui.ConsoleView
 import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
+import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.javascript.nodejs.interpreter.local.NodeJsLocalInterpreter
 import com.intellij.openapi.options.SettingsEditor
@@ -54,7 +55,9 @@ class WtrRunConfiguration(
             override fun startProcess(): ProcessHandler {
                 var bridge: WtrReporterConfigBridge? = null
                 try {
-                    val filesOverride = failedTestFileOverride
+                    val filesOverride = failedTestFileOverride ?: options.mochaTestFile
+                        .takeIf(String::isNotBlank)
+                        ?.let(::listOf)
                     val baseCommand = buildCommandLine(filesOverride = filesOverride)
                     val createdBridge = WtrReporterConfigBridge.create(
                         baseCommand.workingDirectory,
@@ -79,6 +82,16 @@ class WtrRunConfiguration(
                                 reporterBridge = null
                             }
                         })
+                        val fileRunPath = options.mochaTestFile.takeIf(String::isNotBlank)?.let { path ->
+                            Path.of(path).let { if (it.isAbsolute) it else command.workingDirectory.resolve(it) }
+                        }
+                        val isTopLevelDescribeRun = fileRunPath != null && WtrMochaTestSelector.isTopLevelDescribeInFile(
+                            environment.dataContext?.let { CommonDataKeys.PSI_ELEMENT.getData(it) },
+                            fileRunPath,
+                        )
+                        if (failedTestFileOverride == null && fileRunPath != null && !isTopLevelDescribeRun) {
+                            WtrRerunScopeNotification.showFileRun(project, options.updateSnapshots)
+                        }
                     }
                 } catch (exception: Exception) {
                     bridge?.close()
@@ -122,13 +135,30 @@ class WtrRunConfiguration(
     private fun buildCommandLine(
         configPathOverride: Path? = null,
         filesOverride: List<String>? = null,
-    ): WtrCommandLine = WtrCommandLineBuilder.build(
-        options,
-        project.basePath,
-        resolveNodeExecutable(),
-        configPathOverride,
-        filesOverride,
-    )
+    ): WtrCommandLine {
+        validateMochaScope()
+        return WtrCommandLineBuilder.build(
+            options,
+            project.basePath,
+            resolveNodeExecutable(),
+            configPathOverride,
+            filesOverride ?: options.mochaTestFile.takeIf(String::isNotBlank)?.let(::listOf),
+        )
+    }
+
+    private fun validateMochaScope() {
+        val testFile = options.mochaTestFile.takeIf(String::isNotBlank) ?: return
+
+        require(options.files.trim() == testFile) {
+            "The Web Test Runner file selection was changed. Recreate it from the test declaration."
+        }
+        require(options.group.isBlank()) {
+            "A Web Test Runner file selection cannot be run with a test group. Clear the group field."
+        }
+        require(options.additionalArguments.isBlank()) {
+            "A Web Test Runner file selection cannot be safely narrowed while additional arguments are set. Clear them first."
+        }
+    }
 
     internal fun configureFailedTestRerun(files: List<String>, updateSnapshots: Boolean) {
         failedTestFileOverride = files

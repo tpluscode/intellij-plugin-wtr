@@ -71,6 +71,23 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `legacy gutter grep is ignored for whole-file runs`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            files = "example.test.js"
+            mochaTestFile = "example.test.js"
+            mochaGrep = "^(?:old individual test filter)$"
+        }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(
+            listOf(File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath, "example.test.js"),
+            command.arguments,
+        )
+    }
+
+    @Test
     fun `adds snapshot update flag only when selected`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = optionsWithRunner(projectDirectory)

@@ -2,6 +2,7 @@ package com.github.tpluscode.wtr
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,6 +96,101 @@ class WtrReporterConfigBridgeTest {
         assertTrue(generatedConfig.contains("path.resolve(config.rootDir)"))
         bridge.close()
         deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `gutter config pins one file without adding a test title filter`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val originalConfig = "export default { testFramework: { config: { timeout: 1000 } } };"
+        Files.writeString(userConfig, originalConfig)
+
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf("test/example.test.js"),
+            false,
+        )
+        val generatedConfig = Files.readString(bridge.configFile)
+
+        assertTrue(generatedConfig.contains("files: [\"test/example.test.js\"]"))
+        assertTrue(generatedConfig.contains("config.groups !== undefined"))
+        assertFalse(generatedConfig.contains("applyMochaScope"))
+        assertFalse(generatedConfig.contains("grep"))
+        assertTrue(Files.readString(userConfig) == originalConfig)
+
+        bridge.close()
+        deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `gutter config preserves WTR plugins and framework configuration`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { plugins: [{ name: 'custom-plugin' }], testFramework: { config: { timeout: 1000 } }, reporters: [] };",
+        )
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf("test/example.test.js"),
+            false,
+        )
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.deepEqual(config.plugins, [{ name: 'custom-plugin' }]);
+                assert.deepEqual(config.files, ['test/example.test.js']);
+                assert.deepEqual(config.testFramework, { config: { timeout: 1000 } });
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `gutter config preserves custom test runner HTML`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { testRunnerHtml: 'custom.html', reporters: [] };",
+        )
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf("test/example.test.js"),
+            false,
+        )
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.testRunnerHtml, 'custom.html');
+                assert.deepEqual(config.files, ['test/example.test.js']);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    private fun runNode(configFile: Path, script: String) {
+        val process = ProcessBuilder("node", "--input-type=module", "--eval", script)
+            .redirectErrorStream(true)
+            .apply { environment()["WTR_GENERATED_CONFIG_URL"] = configFile.toUri().toASCIIString() }
+            .start()
+        val completed = process.waitFor(20, TimeUnit.SECONDS)
+        if (!completed) process.destroyForcibly()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        assertTrue("Node config check timed out: $output", completed)
+        assertTrue("Node config check failed: $output", process.exitValue() == 0)
     }
 
     private fun deleteDirectory(directory: Path) {

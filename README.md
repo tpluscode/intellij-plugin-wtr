@@ -55,6 +55,12 @@ Use the IDE's **Rerun Failed Tests** action in the WTR test console to rerun the
 
 After selecting files, the IDE shows a balloon explaining the whole-file scope. Choose **Don't show again** in the balloon to suppress that notice for the current project. Snapshot updates remain opt-in: the **Update snapshots (--update-snapshots)** run-configuration checkbox controls both regular runs and failed-file reruns. If enabled, snapshots for passing tests in the rerun files may also be updated.
 
+## Mocha gutter actions
+
+Use the IDE's JavaScript/Mocha gutter actions to run WTR from a `describe()` or `it()` declaration. Because WTR does not provide a framework-independent individual-test filter, each action runs the whole file and reuses the same run configuration for that file. Nested suite and individual test actions show a dismissible whole-file notice; top-level `describe()` actions do not.
+
+File-scoped runs may be rejected if configured groups, a conflicting `rootDir`, or additional CLI arguments prevent reliable file selection. Snapshot updates, when enabled, apply to the whole file. Gutter debugging is not supported.
+
 ## Plugin structure
 
 A generated project contains the following content structure:
