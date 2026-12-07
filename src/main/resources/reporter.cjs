@@ -1,0 +1,179 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const REPORTER_MARKER = Symbol.for('pl.t-code.intellij-plugin-wtr.teamcity-reporter');
+
+function escapeServiceMessage(value) {
+  return String(value ?? '')
+    .replace(/\|/g, '||')
+    .replace(/'/g, "|'")
+    .replace(/\n/g, '|n')
+    .replace(/\r/g, '|r')
+    .replace(/\[/g, '|[')
+    .replace(/\]/g, '|]');
+}
+
+function emit(write, name, attributes = {}) {
+  const formattedAttributes = Object.entries(attributes)
+    .map(([key, value]) => `${key}='${escapeServiceMessage(value)}'`)
+    .join(' ');
+  write(`##teamcity[${name}${formattedAttributes ? ` ${formattedAttributes}` : ''}]`);
+}
+
+function createTeamCityReporter({ write = message => process.stdout.write(`${message}\n`) } = {}) {
+  let lastReportedTestRun = -1;
+
+  const reporter = {
+    onTestRunFinished({ testRun, sessions }) {
+      if (testRun <= lastReportedTestRun) return;
+      lastReportedTestRun = testRun;
+
+      const currentSessions = sessions.filter(candidate => candidate.testRun === testRun);
+      const commonRoot = findCommonDirectory(currentSessions.map(session => session.testFile).filter(Boolean));
+      for (const session of currentSessions) {
+        reportSession(session, write, relativeTestFile(session.testFile, commonRoot));
+      }
+    },
+  };
+
+  reporter[REPORTER_MARKER] = true;
+  return reporter;
+}
+
+function reportSession(session, write, relativeFile) {
+  const file = relativeFile || 'Unknown test file';
+  const browser = session.browser?.name || 'Unknown browser';
+  const sessionName = `${file} (${browser})`;
+  const source = readTestFile(session.testFile);
+  emit(write, 'testSuiteStarted', {
+    name: sessionName,
+    ...sourceLocation(session.testFile),
+  });
+
+  if (session.testResults) {
+    reportSuite(session.testResults, write, session.testFile, source);
+  }
+
+  for (const [index, error] of (session.errors || []).entries()) {
+    const name = error.name || `Session error ${index + 1}`;
+    emit(write, 'testStarted', { name, ...sourceLocation(session.testFile) });
+    emit(write, 'testFailed', {
+      name,
+      message: error.message || name,
+      details: error.stack || formatExpectedActual(error),
+      type: error.name || 'Error',
+    });
+    emit(write, 'testFinished', { name, duration: 0 });
+  }
+
+  emit(write, 'testSuiteFinished', { name: sessionName });
+}
+
+function reportSuite(suite, write, testFile, source) {
+  if (!suite.name) {
+    reportSuiteContents(suite, write, testFile, source);
+    return;
+  }
+
+  emit(write, 'testSuiteStarted', { name: suite.name, ...sourceLocation(testFile) });
+  reportSuiteContents(suite, write, testFile, source);
+  emit(write, 'testSuiteFinished', { name: suite.name });
+}
+
+function reportSuiteContents(suite, write, testFile, source) {
+  for (const test of suite.tests || []) {
+    reportTest(test, write, testFile, source);
+  }
+
+  for (const childSuite of suite.suites || []) {
+    reportSuite(childSuite, write, testFile, source);
+  }
+}
+
+function reportTest(test, write, testFile, source) {
+  const name = test.name || 'Unnamed test';
+  const line = findTestDeclarationLine(source, name);
+  const location = sourceLocation(testFile, line);
+  if (test.skipped) {
+    emit(write, 'testIgnored', { name, message: test.error?.message || 'Skipped', ...location });
+    return;
+  }
+
+  emit(write, 'testStarted', { name, ...location });
+  if (!test.passed) {
+    emit(write, 'testFailed', {
+      name,
+      message: test.error?.message || 'Test failed',
+      details: test.error?.stack || formatExpectedActual(test.error),
+      type: test.error?.name || 'AssertionError',
+    });
+  }
+  emit(write, 'testFinished', { name, duration: Math.max(0, Math.round(test.duration || 0)) });
+}
+
+function formatExpectedActual(error = {}) {
+  if (error.expected === undefined && error.actual === undefined) return '';
+  return `Expected: ${error.expected ?? ''}\nActual: ${error.actual ?? ''}`;
+}
+
+function findCommonDirectory(testFiles) {
+  if (testFiles.length === 0) return null;
+
+  let commonDirectory = path.dirname(path.resolve(testFiles[0]));
+  for (const testFile of testFiles.slice(1)) {
+    const directory = path.dirname(path.resolve(testFile));
+    while (!isSameOrChildDirectory(directory, commonDirectory)) {
+      const parent = path.dirname(commonDirectory);
+      if (parent === commonDirectory) return commonDirectory;
+      commonDirectory = parent;
+    }
+  }
+  return commonDirectory;
+}
+
+function isSameOrChildDirectory(directory, candidateParent) {
+  const relativePath = path.relative(candidateParent, directory);
+  return relativePath === '' || (
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  );
+}
+
+function relativeTestFile(testFile, commonRoot) {
+  if (!testFile) return null;
+  const absoluteFile = path.resolve(testFile);
+  const relativePath = commonRoot ? path.relative(commonRoot, absoluteFile) : path.basename(absoluteFile);
+  return (path.isAbsolute(relativePath) ? path.basename(absoluteFile) : relativePath)
+    .split(path.sep)
+    .join('/');
+}
+
+function readTestFile(testFile) {
+  if (!testFile) return null;
+  try {
+    return fs.readFileSync(testFile, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function findTestDeclarationLine(source, testName) {
+  if (!source) return undefined;
+  const escapedName = testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const declarationPattern = new RegExp(
+    "\\b(?:it|test)(?:\\.(?:only|skip|todo))?\\s*\\(\\s*(['\"`])" + escapedName + "\\1",
+  );
+  const match = declarationPattern.exec(source);
+  if (!match) return undefined;
+  return source.slice(0, match.index).split(/\r?\n/).length;
+}
+
+function sourceLocation(testFile, line) {
+  if (!testFile) return {};
+  const url = pathToFileURL(path.resolve(testFile)).href;
+  return { locationHint: line ? `${url}:${line}` : url };
+}
+
+module.exports = createTeamCityReporter;

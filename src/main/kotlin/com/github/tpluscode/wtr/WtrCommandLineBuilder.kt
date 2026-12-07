@@ -31,6 +31,7 @@ object WtrCommandLineBuilder {
         options: WtrOptions,
         projectBasePath: String?,
         resolvedNodeExecutable: String? = null,
+        configPathOverride: Path? = null,
     ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
@@ -59,7 +60,7 @@ object WtrCommandLineBuilder {
         val extraArguments = parseArguments(options.additionalArguments, "additional arguments")
         val browserSelection = parseBrowserSelection(options.browserSelection)
 
-        validateNoConflict(extraArguments, "--config", configPath != null)
+        validateNoConflict(extraArguments, "--config", configPath != null || configPathOverride != null)
         validateNoConflict(extraArguments, "--group", options.group.isNotBlank())
         validateNoConflict(extraArguments, "--files", filePatterns.isNotEmpty())
         if (browserSelection != WtrBrowserSelection.INHERIT) {
@@ -71,9 +72,10 @@ object WtrCommandLineBuilder {
         val arguments = buildList {
             add(runnerScript.toString())
             addAll(filePatterns)
-            if (configPath != null) {
+            val effectiveConfigPath = configPathOverride ?: configPath
+            if (effectiveConfigPath != null) {
                 add("--config")
-                add(configPath.toString())
+                add(effectiveConfigPath.toString())
             }
             options.group.trim().takeIf(String::isNotEmpty)?.let {
                 add("--group")

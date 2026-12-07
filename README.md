@@ -33,6 +33,22 @@ git push -u origin main
 
 This repository implements an IntelliJ Platform plugin.
 
+## WTR test tree
+
+Web Test Runner runs use the IDE test console and a bundled TeamCity reporter. The reporter is attached through a temporary config file for static configurations, preserving configured reporters and WTR's default console reporter; the project config is not rewritten. WTR configuration files that export a function, define external group-config files, or override reporters inside a group cannot be safely wrapped automatically. For those configurations, copy the bundled [`reporter.cjs`](src/main/resources/reporter.cjs) into the project and add it to the WTR `reporters` array:
+
+```js
+import { defaultReporter } from '@web/test-runner';
+import createTeamCityReporter from './wtr-ide-reporter.cjs';
+
+export default {
+  // Keep the rest of the existing WTR configuration.
+  reporters: [defaultReporter(), createTeamCityReporter()],
+};
+```
+
+The bundled reporter resource is `src/main/resources/reporter.cjs`. It reports completed test runs (not incremental per-file progress), including nested suites, browser/file labels, skipped tests, test failures and session errors. WTR's watch-menu redisplay hook is intentionally not used, so older sessions are not replayed into the test tree.
+
 ## Plugin structure
 
 A generated project contains the following content structure:

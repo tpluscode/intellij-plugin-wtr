@@ -38,6 +38,20 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `uses temporary config override while preserving configured config validation`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val configuredConfig = File(projectDirectory, "wtr.config.mjs").apply { writeText("export default {}") }
+        val temporaryConfig = File(projectDirectory, "temporary-config.mjs")
+        val options = optionsWithRunner(projectDirectory).apply {
+            configPath = configuredConfig.name
+        }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath, configPathOverride = temporaryConfig.toPath())
+
+        assertEquals(temporaryConfig.absolutePath, command.arguments[command.arguments.indexOf("--config") + 1])
+    }
+
+    @Test
     fun `resolves project and working directory paths and adds selected WTR options`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val packageDirectory = File(projectDirectory, "packages/ui").apply { mkdirs() }

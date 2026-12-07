@@ -1,7 +1,9 @@
 package com.github.tpluscode.wtr
 
 import com.intellij.execution.ExecutionException
+import com.intellij.execution.ExecutionResult
 import com.intellij.execution.Executor
+import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.RunConfiguration
@@ -9,8 +11,13 @@ import com.intellij.execution.configurations.RunConfigurationBase
 import com.intellij.execution.configurations.RunProfileState
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.process.OSProcessHandler
+import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.execution.runners.ProgramRunner
+import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
+import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.javascript.nodejs.interpreter.local.NodeJsLocalInterpreter
 import com.intellij.openapi.options.SettingsEditor
@@ -34,30 +41,64 @@ class WtrRunConfiguration(
     }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
-        val command = try {
-            buildCommandLine()
-        } catch (exception: IllegalArgumentException) {
-            throw ExecutionException(exception.message ?: "Invalid Web Test Runner configuration.", exception)
-        }
-
         return object : CommandLineState(environment) {
+            private var reporterBridge: WtrReporterConfigBridge? = null
+
             override fun startProcess(): ProcessHandler {
-                val commandLine = GeneralCommandLine()
-                    .withExePath(command.nodeExecutable)
-                    .withWorkDirectory(command.workingDirectory.toFile())
-                    .withParameters(command.arguments)
-                    .withEnvironment(command.environmentVariables)
-                return OSProcessHandler(commandLine)
+                var bridge: WtrReporterConfigBridge? = null
+                try {
+                    val baseCommand = buildCommandLine()
+                    val createdBridge = WtrReporterConfigBridge.create(
+                        baseCommand.workingDirectory,
+                        options.configPath,
+                        options.additionalArguments,
+                    )
+                    bridge = createdBridge
+                    val command = buildCommandLine(createdBridge.configFile)
+                    val commandLine = GeneralCommandLine()
+                        .withExePath(command.nodeExecutable)
+                        .withWorkDirectory(command.workingDirectory.toFile())
+                        .withParameters(command.arguments)
+                        .withEnvironment(command.environmentVariables)
+                    val bridgeToClose = createdBridge
+                    return OSProcessHandler(commandLine).also { processHandler ->
+                        reporterBridge = bridgeToClose
+                        processHandler.addProcessListener(object : ProcessListener {
+                            override fun processTerminated(event: ProcessEvent) {
+                                bridgeToClose.close()
+                                reporterBridge = null
+                            }
+                        })
+                    }
+                } catch (exception: Exception) {
+                    bridge?.close()
+                    throw ExecutionException(exception.message ?: "Unable to start Web Test Runner.", exception)
+                }
+            }
+
+            override fun execute(executor: Executor, runner: ProgramRunner<*>): ExecutionResult {
+                val processHandler = startProcess()
+                return try {
+                    val properties = SMTRunnerConsoleProperties(this@WtrRunConfiguration, "Web Test Runner", executor)
+                    val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Web Test Runner", processHandler, properties)
+                    DefaultExecutionResult(console, processHandler, *createActions(console, processHandler, executor))
+                } catch (exception: ExecutionException) {
+                    reporterBridge?.close()
+                    reporterBridge = null
+                    processHandler.destroyProcess()
+                    throw exception
+                }
             }
         }
     }
 
     override fun getIcon() = WtrIcons.WTR
 
-    private fun buildCommandLine(): WtrCommandLine = WtrCommandLineBuilder.build(
+    private fun buildCommandLine(configPathOverride: java.nio.file.Path? = null): WtrCommandLine = WtrCommandLineBuilder.build(
         options,
         project.basePath,
         resolveNodeExecutable(),
+        configPathOverride,
     )
 
     private fun resolveNodeExecutable(): String {
