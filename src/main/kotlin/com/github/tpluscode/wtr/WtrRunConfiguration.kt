@@ -56,10 +56,14 @@ class WtrRunConfiguration(
             override fun startProcess(): ProcessHandler {
                 var bridge: WtrReporterConfigBridge? = null
                 try {
+                    val debugMode = environment.executor.id == WTR_DEBUG_EXECUTOR_ID
                     val filesOverride = failedTestFileOverride ?: options.mochaTestFile
                         .takeIf(String::isNotBlank)
                         ?.let(::listOf)
-                    val baseCommand = buildCommandLine(filesOverride = filesOverride)
+                    val baseCommand = buildCommandLine(
+                        filesOverride = filesOverride,
+                        forceIdeBrowserDebugging = debugMode,
+                    )
                     val createdBridge = WtrReporterConfigBridge.create(
                         baseCommand.workingDirectory,
                         options.configPath,
@@ -67,9 +71,14 @@ class WtrRunConfiguration(
                         filesOverride,
                         filesOverride?.let { options.updateSnapshots },
                         baseCommand.watchOverride,
+                        debugMode,
                     )
                     bridge = createdBridge
-                    val command = buildCommandLine(createdBridge.configFile, filesOverride)
+                    val command = buildCommandLine(
+                        createdBridge.configFile,
+                        filesOverride,
+                        forceIdeBrowserDebugging = debugMode,
+                    )
                     val commandLine = wtrProcessCommandLine(command.watchOverride)
                         .withExePath(command.nodeExecutable)
                         .withWorkDirectory(command.workingDirectory.toFile())
@@ -104,6 +113,7 @@ class WtrRunConfiguration(
             override fun execute(executor: Executor, runner: ProgramRunner<*>): ExecutionResult {
                 val processHandler = startProcess()
                 return try {
+                    val consoleMode = wtrConsoleMode(executor.id)
                     val properties = object : SMTRunnerConsoleProperties(this@WtrRunConfiguration, "Web Test Runner", executor) {
                         override fun createRerunFailedTestsAction(consoleView: ConsoleView): AbstractRerunFailedTestsAction =
                             WtrRerunFailedTestsAction(consoleView as ComponentContainer)
@@ -111,16 +121,24 @@ class WtrRunConfiguration(
                     val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Web Test Runner", processHandler, properties)
                     val testConsole = console as? SMTRunnerConsoleView
                         ?: throw ExecutionException("Unable to create the Web Test Runner test console.")
+                    if (consoleMode == WtrConsoleMode.DEBUG_TEST_TREE) {
+                        val bridge = checkNotNull(reporterBridge)
+                        WtrIdeBrowserDebugSession(
+                            project,
+                            processHandler,
+                            checkNotNull(bridge.ideBrowserLauncherToken),
+                            checkNotNull(bridge.ideBrowserLauncherReadyDirectory),
+                            options.emulateBrowserFocus,
+                        )
+                    }
                     val result = DefaultExecutionResult(
                         console,
                         processHandler,
                         *createActions(console, processHandler, executor),
                     )
-                    registerWtrRerunFailedTestsAction(
-                        properties,
-                        testConsole,
-                        result,
-                    )
+                    if (consoleMode == WtrConsoleMode.RUN_TEST_TREE) {
+                        registerWtrRerunFailedTestsAction(properties, testConsole, result)
+                    }
                     result
                 } catch (exception: ExecutionException) {
                     reporterBridge?.close()
@@ -137,6 +155,7 @@ class WtrRunConfiguration(
     private fun buildCommandLine(
         configPathOverride: Path? = null,
         filesOverride: List<String>? = null,
+        forceIdeBrowserDebugging: Boolean = false,
     ): WtrCommandLine {
         validateMochaScope()
         return WtrCommandLineBuilder.build(
@@ -145,6 +164,7 @@ class WtrRunConfiguration(
             resolveNodeExecutable(),
             configPathOverride,
             filesOverride ?: options.mochaTestFile.takeIf(String::isNotBlank)?.let(::listOf),
+            forceIdeBrowserDebugging,
         )
     }
 
@@ -183,3 +203,11 @@ class WtrRunConfiguration(
 
 internal fun wtrProcessCommandLine(watchEnabled: Boolean): GeneralCommandLine =
     if (watchEnabled) PtyCommandLine().withConsoleMode(false) else GeneralCommandLine()
+
+internal enum class WtrConsoleMode {
+    RUN_TEST_TREE,
+    DEBUG_TEST_TREE,
+}
+
+internal fun wtrConsoleMode(executorId: String): WtrConsoleMode =
+    if (executorId == WTR_DEBUG_EXECUTOR_ID) WtrConsoleMode.DEBUG_TEST_TREE else WtrConsoleMode.RUN_TEST_TREE

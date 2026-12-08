@@ -24,6 +24,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     private val browserSelection = ComboBox(WtrBrowserSelection.entries.toTypedArray())
     private val watch = JCheckBox("Watch")
     private val updateSnapshots = JCheckBox("Update snapshots (--update-snapshots)")
+    private val emulateBrowserFocus = JCheckBox("Emulate Chrome focus during Debug")
     private val additionalArguments = JTextField()
 
     init {
@@ -61,6 +62,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
             .getOrDefault(WtrBrowserSelection.INHERIT)
         watch.isSelected = options.watchEnabled
         updateSnapshots.isSelected = options.updateSnapshots
+        emulateBrowserFocus.isSelected = options.emulateBrowserFocus
         additionalArguments.text = options.additionalArguments
     }
 
@@ -76,6 +78,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         options.browserSelection = (browserSelection.selectedItem as WtrBrowserSelection).name
         options.watchEnabled = watch.isSelected
         options.updateSnapshots = updateSnapshots.isSelected
+        options.emulateBrowserFocus = emulateBrowserFocus.isSelected
         options.additionalArguments = additionalArguments.text
     }
 
@@ -90,6 +93,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         .addLabeledComponent("Browser:", browserSelection)
         .addComponent(watch)
         .addComponent(updateSnapshots)
+        .addComponent(emulateBrowserFocus)
         .addLabeledComponent("Additional arguments:", additionalArguments)
         .panel
 }

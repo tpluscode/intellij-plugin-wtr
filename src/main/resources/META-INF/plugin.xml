@@ -21,14 +21,17 @@
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
     <depends>com.intellij.modules.platform</depends>
     <depends>JavaScript</depends>
+    <depends>JavaScriptDebugger</depends>
 
 
     <!-- Extensions defined by the plugin.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
     <extensions defaultExtensionNs="com.intellij">
         <configurationType implementation="com.github.tpluscode.wtr.WtrConfigurationType"/>
+        <programRunner implementation="com.github.tpluscode.wtr.WtrDebugProgramRunner"/>
         <runConfigurationProducer implementation="com.github.tpluscode.wtr.WtrMochaRunConfigurationProducer"/>
         <notificationGroup id="Web Test Runner File Scope" displayType="BALLOON"/>
+        <notificationGroup id="Web Test Runner Debug" displayType="BALLOON"/>
         <!-- If the plugin is published on JetBrains Marketplace, errors reported by users are available on the plugin page.
              See https://plugins.jetbrains.com/docs/marketplace/error-handler.html#developers-side for details. -->
         <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter"/>

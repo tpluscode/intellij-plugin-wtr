@@ -27,6 +27,7 @@ class WtrOptions : RunConfigurationOptions() {
     private val watchModeProperty: StoredProperty<String?> =
         string(WtrWatchMode.INHERIT.name).provideDelegate(this, "watchMode")
     private val updateSnapshotsProperty: StoredProperty<Boolean> = property(false).provideDelegate(this, "updateSnapshots")
+    private val emulateBrowserFocusProperty: StoredProperty<Boolean> = property(false).provideDelegate(this, "emulateBrowserFocus")
     private val additionalArgumentsProperty: StoredProperty<String?> = string("").provideDelegate(this, "additionalArguments")
 
     var nodeInterpreter: String
@@ -82,6 +83,10 @@ class WtrOptions : RunConfigurationOptions() {
     var updateSnapshots: Boolean
         get() = updateSnapshotsProperty.getValue(this)
         set(value) = updateSnapshotsProperty.setValue(this, value)
+
+    var emulateBrowserFocus: Boolean
+        get() = emulateBrowserFocusProperty.getValue(this)
+        set(value) = emulateBrowserFocusProperty.setValue(this, value)
 
     var additionalArguments: String
         get() = additionalArgumentsProperty.getValue(this).orEmpty()

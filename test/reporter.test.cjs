@@ -68,6 +68,7 @@ test('reports session-level errors as failed tests', () => {
   assert.ok(messages.includes("##teamcity[testFailed name='BrowserError' message='disconnected' details='trace' type='BrowserError']"));
 });
 
+
 test('reports multiple browsers and ignores stale sessions and repeated run callbacks', () => {
   const messages = [];
   const reporter = createTeamCityReporter({ write: message => messages.push(message) });

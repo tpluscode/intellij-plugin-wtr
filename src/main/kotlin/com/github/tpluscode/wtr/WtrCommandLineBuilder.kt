@@ -34,6 +34,7 @@ object WtrCommandLineBuilder {
         resolvedNodeExecutable: String? = null,
         configPathOverride: Path? = null,
         filesOverride: List<String>? = null,
+        forceIdeBrowserDebugging: Boolean = false,
     ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
@@ -61,8 +62,12 @@ object WtrCommandLineBuilder {
         val filePatterns = filesOverride ?: parseArguments(options.files, "test file patterns")
         val extraArguments = parseArguments(options.additionalArguments, "additional arguments")
         val browserSelection = parseBrowserSelection(options.browserSelection)
-        val watchOverride = options.watchEnabled
+        val ideBrowserDebugging = forceIdeBrowserDebugging
+        val watchOverride = options.watchEnabled && !ideBrowserDebugging
 
+        require(extraArguments.none { it.isOption("--manual") }) {
+            "The IDE test tree cannot be combined with WTR --manual mode. Remove it from additional arguments."
+        }
         validateNoConflict(extraArguments, "--config", configPath != null || configPathOverride != null)
         validateNoConflict(extraArguments, "--group", options.group.isNotBlank())
         validateNoConflict(extraArguments, "--files", filePatterns.isNotEmpty())
@@ -75,6 +80,20 @@ object WtrCommandLineBuilder {
         if (browserSelection != WtrBrowserSelection.INHERIT) {
             require(extraArguments.none { argument -> browserFlags.any { flag -> argument.isOption(flag) } }) {
                 "Additional arguments cannot set a browser launcher when a browser is selected above."
+            }
+        }
+        if (ideBrowserDebugging) {
+            require(options.group.isBlank()) {
+                "The IDE browser launcher does not support WTR groups. Clear the group option."
+            }
+            require(browserSelection == WtrBrowserSelection.INHERIT) {
+                "The IDE browser launcher cannot be combined with a selected browser. Set Browser to Use WTR configuration."
+            }
+            require(extraArguments.none { argument -> browserFlags.any { flag -> argument.isOption(flag) } }) {
+                "The IDE browser launcher cannot be combined with browser launcher arguments."
+            }
+            require(extraArguments.none { it.isOption("--group") }) {
+                "The IDE browser launcher does not support WTR groups. Clear the group option."
             }
         }
 

@@ -44,6 +44,107 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `debug uses the normal WTR session instead of manual mode`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory)
+
+        val normalCommand = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+        val debugCommand = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            forceIdeBrowserDebugging = true,
+        )
+
+        assertFalse(normalCommand.arguments.contains("--manual"))
+        assertFalse(debugCommand.arguments.contains("--manual"))
+    }
+
+    @Test
+    fun `debug mode disables watch without changing saved options`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            watchEnabled = true
+        }
+
+        val command = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            forceIdeBrowserDebugging = true,
+        )
+
+        assertEquals(false, command.watchOverride)
+        assertEquals(true, options.watchEnabled)
+    }
+
+    @Test
+    fun `IDE browser debugging uses normal WTR mode and disables watch`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply { watchEnabled = true }
+
+        val command = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            forceIdeBrowserDebugging = true,
+        )
+
+        assertFalse(command.arguments.contains("--manual"))
+        assertEquals(false, command.watchOverride)
+        assertEquals(true, options.watchEnabled)
+    }
+
+    @Test
+    fun `IDE browser debugging rejects browser selections and conflicting arguments`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val selectedBrowser = optionsWithRunner(projectDirectory).apply {
+            browserSelection = WtrBrowserSelection.PUPPETEER.name
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WtrCommandLineBuilder.build(
+                selectedBrowser,
+                projectDirectory.absolutePath,
+                forceIdeBrowserDebugging = true,
+            )
+        }
+
+        val selectedGroup = optionsWithRunner(projectDirectory).apply { group = "browser-tests" }
+        assertThrows(IllegalArgumentException::class.java) {
+            WtrCommandLineBuilder.build(
+                selectedGroup,
+                projectDirectory.absolutePath,
+                forceIdeBrowserDebugging = true,
+            )
+        }
+
+        listOf("--manual", "--puppeteer", "--playwright", "--browsers chromium").forEach { argument ->
+            val conflictingArguments = optionsWithRunner(projectDirectory).apply {
+                additionalArguments = argument
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                WtrCommandLineBuilder.build(
+                    conflictingArguments,
+                    projectDirectory.absolutePath,
+                    forceIdeBrowserDebugging = true,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `rejects WTR manual mode arguments`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+
+        listOf("--manual", "--manual=false").forEach { argument ->
+            val duplicateManual = optionsWithRunner(projectDirectory).apply {
+                additionalArguments = argument
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                WtrCommandLineBuilder.build(duplicateManual, projectDirectory.absolutePath)
+            }
+        }
+    }
+
+
+    @Test
     fun `rejects conflicting watch flags whether checkbox is selected or not`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         listOf("--watch", "--watch=false", "--no-watch").forEach { flag ->

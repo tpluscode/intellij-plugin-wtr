@@ -52,19 +52,20 @@ function reportSession(session, write, relativeFile) {
   const file = relativeFile || 'Unknown test file';
   const browser = session.browser?.name || 'Unknown browser';
   const sessionName = `${file} (${browser})`;
-  const source = readTestFile(session.testFile);
+  const sourceFile = session.sourceFile === undefined ? session.testFile : session.sourceFile;
+  const source = readTestFile(sourceFile);
   emit(write, 'testSuiteStarted', {
     name: sessionName,
-    ...sourceLocation(session.testFile),
+    ...sourceLocation(sourceFile),
   });
 
   if (session.testResults) {
-    reportSuite(session.testResults, write, session.testFile, source);
+    reportSuite(session.testResults, write, sourceFile, source);
   }
 
   for (const [index, error] of (session.errors || []).entries()) {
     const name = error.name || `Session error ${index + 1}`;
-    emit(write, 'testStarted', { name, ...sourceLocation(session.testFile) });
+    emit(write, 'testStarted', { name, ...sourceLocation(sourceFile) });
     emit(write, 'testFailed', {
       name,
       message: error.message || name,

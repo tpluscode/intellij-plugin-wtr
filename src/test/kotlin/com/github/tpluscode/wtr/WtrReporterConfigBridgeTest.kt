@@ -3,6 +3,7 @@ package com.github.tpluscode.wtr
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,6 +71,73 @@ class WtrReporterConfigBridgeTest {
     }
 
     @Test
+    fun `Debug bridge uses the IDE launcher and normal reporting by default`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val originalConfig = "export default { watch: true, browserStartTimeout: Infinity, testsStartTimeout: Infinity, testsFinishTimeout: Infinity, reporters: [] };"
+        Files.writeString(userConfig, originalConfig)
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            watchOverride = false,
+            debugMode = true,
+        )
+
+        try {
+            assertTrue(bridge.ideBrowserLauncherToken != null)
+            assertTrue(bridge.ideBrowserLauncherReadyDirectory != null)
+            assertTrue(Files.isDirectory(bridge.ideBrowserLauncherReadyDirectory))
+            val generatedConfig = Files.readString(bridge.configFile)
+            assertTrue(generatedConfig.contains("ide-browser-launcher.mjs"))
+            assertFalse(generatedConfig.contains("debug-completion-plugin.mjs"))
+            assertTrue(Files.readString(userConfig) == originalConfig)
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.watch, false);
+                assert.equal(config.browsers.length, 1);
+                assert.equal(config.browserStartTimeout, 120000);
+                assert.ok(Number.isFinite(config.browserStartTimeout));
+                assert.equal(config.testsStartTimeout, 2147483647);
+                assert.equal(config.testsFinishTimeout, 2147483647);
+                assert.ok(Number.isFinite(config.testsStartTimeout));
+                assert.ok(Number.isFinite(config.testsFinishTimeout));
+                assert.ok(config.reporters.length > 0);
+                const launcher = config.browsers[0];
+                await launcher.initialize(config, ['test/one.test.js']);
+                await launcher.initialize(config, ['test/one.test.js', 'test/two.test.js']);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `IDE browser debug bridge rejects project browsers groups and custom runner HTML`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        Files.writeString(userConfig, "export default { browsers: [{}], groups: [{ name: 'group' }], testRunnerHtml: 'custom.html', reporters: [] };")
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            debugMode = true,
+        )
+
+        try {
+            val generatedConfig = Files.readString(bridge.configFile)
+            assertTrue(generatedConfig.contains("cannot replace configured WTR browsers"))
+            assertTrue(generatedConfig.contains("does not support WTR groups"))
+            assertTrue(generatedConfig.contains("does not support a custom testRunnerHtml"))
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
     fun `rejects group config globs that may override the IDE reporter`() {
         val workingDirectory = Files.createTempDirectory("wtr-config-test-")
         val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
@@ -99,6 +167,154 @@ class WtrReporterConfigBridgeTest {
         assertTrue(generatedConfig.contains("rootDir: config.rootDir ??"))
         bridge.close()
         deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `debug bridge warns for known esbuild targets while ordinary runs do not`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { plugins: [" +
+                "{ name: 'esbuild', esbuildConfig: { target: 'auto' } }, " +
+                "{ name: 'esbuild', esbuildConfig: { target: ['chrome90', 'es2020'] } }" +
+                "], reporters: [] };",
+        )
+
+        val debugBridge = WtrReporterConfigBridge.create(workingDirectory, "", "", debugMode = true)
+        try {
+            assertTrue(Files.readString(debugBridge.configFile).contains("WTR_IDE_DEBUG_WARNING:"))
+            runNode(debugBridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 1);
+                assert.match(warnings[0], /WTR_IDE_DEBUG_WARNING:/);
+                assert.match(warnings[0], /auto/);
+                assert.match(warnings[0], /chrome90, es2020/);
+                assert.match(warnings[0], /esnext/);
+                assert.equal(config.plugins.length, 2);
+                assert.equal(config.plugins[1].name, 'esbuild');
+            """.trimIndent())
+        } finally {
+            debugBridge.close()
+        }
+
+        val runBridge = WtrReporterConfigBridge.create(workingDirectory, "", "")
+        try {
+            assertFalse(Files.readString(runBridge.configFile).contains("WTR_IDE_DEBUG_WARNING:"))
+            runNode(runBridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                await import(process.env.WTR_GENERATED_CONFIG_URL);
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 0);
+            """.trimIndent())
+        } finally {
+            runBridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `debug bridge respects esnext config and both CLI target forms`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val configFile = workingDirectory.resolve("web-test-runner.config.mjs")
+        Files.writeString(configFile, "export default { esbuildTarget: 'auto', plugins: [{ name: 'custom-plugin' }], reporters: [] };")
+        val bridge = WtrReporterConfigBridge.create(workingDirectory, "", "", debugMode = true)
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                await import(process.env.WTR_GENERATED_CONFIG_URL);
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 0);
+            """.trimIndent(), listOf("--esbuild-target=esnext"))
+
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                await import(process.env.WTR_GENERATED_CONFIG_URL);
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 1);
+                assert.match(warnings[0], /--esbuild-target: chrome90/);
+            """.trimIndent(), listOf("--esbuild-target", "chrome90"))
+
+            Files.writeString(configFile, "export default { esbuildTarget: 'esnext', plugins: [{ name: 'custom-plugin' }], reporters: [] };")
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                await import(process.env.WTR_GENERATED_CONFIG_URL);
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 0);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `debug bridge ignores missing esbuild target and unrelated plugins`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { plugins: [{ name: 'custom-plugin', esbuildConfig: { target: 'auto' } }, { name: 'esbuild' }, { name: 'esbuild', esbuildConfig: { target: 'esnext' } }], reporters: [] };",
+        )
+        val bridge = WtrReporterConfigBridge.create(workingDirectory, "", "", debugMode = true)
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const warnings = [];
+                const originalWarn = console.warn;
+                console.warn = (...values) => warnings.push(values.join(' '));
+                await import(process.env.WTR_GENERATED_CONFIG_URL);
+                console.warn = originalWarn;
+                assert.equal(warnings.length, 0);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `Debug bridge preserves configured plugins without the manual completion bridge`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { plugins: [{ name: 'custom-plugin' }], reporters: [] };",
+        )
+        val debugBridge = WtrReporterConfigBridge.create(workingDirectory, "", "", debugMode = true)
+        val runBridge = WtrReporterConfigBridge.create(workingDirectory, "", "")
+
+        try {
+            runNode(debugBridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.plugins.length, 1);
+                assert.equal(config.plugins[0].name, 'custom-plugin');
+                assert.equal(config.browsers.length, 1);
+            """.trimIndent())
+            assertFalse(Files.readString(runBridge.configFile).contains("debug-completion-plugin.mjs"))
+            assertFalse(Files.readString(debugBridge.configFile).contains("debug-completion-plugin.mjs"))
+        } finally {
+            debugBridge.close()
+            runBridge.close()
+            deleteDirectory(workingDirectory)
+        }
     }
 
     @Test
@@ -221,8 +437,15 @@ class WtrReporterConfigBridgeTest {
         }
     }
 
-    private fun runNode(configFile: Path, script: String) {
-        val process = ProcessBuilder("node", "--input-type=module", "--eval", script)
+    private fun runNode(configFile: Path, script: String, arguments: List<String> = emptyList()) {
+        val command = buildList {
+            addAll(listOf("node", "--input-type=module", "--eval", script))
+            if (arguments.isNotEmpty()) {
+                add("--")
+                addAll(arguments)
+            }
+        }
+        val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .apply { environment()["WTR_GENERATED_CONFIG_URL"] = configFile.toUri().toASCIIString() }
             .start()

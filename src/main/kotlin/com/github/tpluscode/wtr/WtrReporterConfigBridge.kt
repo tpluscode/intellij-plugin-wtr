@@ -4,9 +4,12 @@ import com.intellij.util.execution.ParametersListUtil
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Comparator
+import java.util.UUID
 
 internal class WtrReporterConfigBridge private constructor(
     val configFile: Path,
+    val ideBrowserLauncherToken: String?,
+    val ideBrowserLauncherReadyDirectory: Path?,
     private val temporaryDirectory: Path,
 ) : AutoCloseable {
     override fun close() {
@@ -29,6 +32,7 @@ internal class WtrReporterConfigBridge private constructor(
             filesOverride: List<String>? = null,
             updateSnapshotsOverride: Boolean? = null,
             watchOverride: Boolean = false,
+            debugMode: Boolean = false,
         ): WtrReporterConfigBridge {
             val extraArguments = try {
                 ParametersListUtil.parse(additionalArguments)
@@ -41,11 +45,27 @@ internal class WtrReporterConfigBridge private constructor(
 
             val userConfig = findConfig(workingDirectory, configuredConfigPath)
             val temporaryDirectory = Files.createTempDirectory("wtr-ide-reporter-")
+            val ideBrowserLauncherToken = if (debugMode) UUID.randomUUID().toString() else null
             try {
                 val reporterFile = temporaryDirectory.resolve("reporter.cjs")
                 WtrReporterConfigBridge::class.java.getResourceAsStream("/reporter.cjs")?.use { input ->
                     Files.copy(input, reporterFile)
                 } ?: throw IllegalStateException("The bundled WTR reporter resource is missing.")
+
+                val ideBrowserLauncherFile = if (debugMode) {
+                    temporaryDirectory.resolve("ide-browser-launcher.mjs").also { launcherFile ->
+                        WtrReporterConfigBridge::class.java.getResourceAsStream("/ide-browser-launcher.mjs")?.use { input ->
+                            Files.copy(input, launcherFile)
+                        } ?: throw IllegalStateException("The bundled WTR IDE browser launcher resource is missing.")
+                    }
+                } else {
+                    null
+                }
+                val ideBrowserLauncherReadyDirectory = if (debugMode) {
+                    temporaryDirectory.resolve("browser-ready").also { Files.createDirectories(it) }
+                } else {
+                    null
+                }
 
                 val generatedConfig = temporaryDirectory.resolve("web-test-runner.config.mjs")
                 Files.writeString(
@@ -57,9 +77,18 @@ internal class WtrReporterConfigBridge private constructor(
                         filesOverride,
                         updateSnapshotsOverride,
                         watchOverride,
+                        debugMode,
+                        ideBrowserLauncherFile,
+                        ideBrowserLauncherToken,
+                        ideBrowserLauncherReadyDirectory,
                     ),
                 )
-                return WtrReporterConfigBridge(generatedConfig, temporaryDirectory)
+                return WtrReporterConfigBridge(
+                    generatedConfig,
+                    ideBrowserLauncherToken,
+                    ideBrowserLauncherReadyDirectory,
+                    temporaryDirectory,
+                )
             } catch (exception: Exception) {
                 deleteDirectory(temporaryDirectory)
                 if (exception is IllegalArgumentException) throw exception
@@ -90,6 +119,10 @@ internal class WtrReporterConfigBridge private constructor(
             filesOverride: List<String>?,
             updateSnapshotsOverride: Boolean?,
             watchOverride: Boolean,
+            debugMode: Boolean,
+            ideBrowserLauncherFile: Path?,
+            ideBrowserLauncherToken: String?,
+            ideBrowserLauncherReadyDirectory: Path?,
         ): String {
             val userConfigImport = userConfig?.let { "const configModule = await import(${jsString(it.toUri().toASCIIString())});" }
                 ?: "const configModule = { default: {} };"
@@ -106,10 +139,51 @@ internal class WtrReporterConfigBridge private constructor(
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
             val watchConfig = "watch: $watchOverride"
-            val configProperties = listOfNotNull(filesConfig, snapshotsConfig, watchConfig, "reporters")
+            val debugTargetCheck = if (debugMode) DEBUG_TARGET_CHECK else ""
+            val ideBrowserLauncherImport = ideBrowserLauncherFile?.let {
+                "import createIdeBrowserLauncher from ${jsString(it.toUri().toASCIIString())};"
+            }.orEmpty()
+            val ideBrowserLauncherSetup = if (debugMode) {
+                """
+                    if (config.browsers != null && (!Array.isArray(config.browsers) || config.browsers.length > 0)) {
+                      throw new Error('The IDE browser launcher cannot replace configured WTR browsers. Remove config.browsers for this Debug run.');
+                    }
+                    if (config.groups != null && (!Array.isArray(config.groups) || config.groups.length > 0)) {
+                      throw new Error('The IDE browser launcher does not support WTR groups. Remove WTR groups for this Debug run.');
+                    }
+                    if (config.testRunnerHtml != null) {
+                      throw new Error('The IDE browser launcher does not support a custom testRunnerHtml.');
+                    }
+                    const ideBrowserLauncher = createIdeBrowserLauncher({
+                      token: ${jsString(checkNotNull(ideBrowserLauncherToken))},
+                      readyDirectory: ${jsString(checkNotNull(ideBrowserLauncherReadyDirectory).toString())},
+                      startupTimeoutMs: 60000,
+                    });
+                    const maxIdeTestTimeout = 2147483647;
+                    const ideDebugTimeout = (value, minimum) => {
+                      const duration = Number(value ?? minimum);
+                      return Number.isFinite(duration) ? Math.min(maxIdeTestTimeout, Math.max(duration, minimum)) : minimum;
+                    };
+                """.trimIndent()
+            } else {
+                ""
+            }
+            val ideBrowserLauncherConfig = if (debugMode) {
+                "browsers: [ideBrowserLauncher], browserStartTimeout: ideDebugTimeout(config.browserStartTimeout ?? 30000, 120000), testsStartTimeout: maxIdeTestTimeout, testsFinishTimeout: maxIdeTestTimeout"
+            } else {
+                null
+            }
+            val configProperties = listOfNotNull(
+                filesConfig,
+                snapshotsConfig,
+                watchConfig,
+                ideBrowserLauncherConfig,
+                "reporters",
+            )
                 .joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};
+                $ideBrowserLauncherImport
                 import { createRequire } from 'node:module';
                 import path from 'node:path';
                 import { pathToFileURL } from 'node:url';
@@ -120,6 +194,8 @@ internal class WtrReporterConfigBridge private constructor(
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
                 $rerunChecks
+                $debugTargetCheck
+                $ideBrowserLauncherSetup
                 if (typeof config.groups === 'string' || (Array.isArray(config.groups) && config.groups.some(group => group?.reporters !== undefined))) {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
@@ -151,6 +227,49 @@ internal class WtrReporterConfigBridge private constructor(
 
         private const val FILE_SCOPE_UNSAFE_MESSAGE =
             "The file-scoped WTR run cannot safely narrow this configuration. Remove configured groups or set rootDir to the run working directory."
+
+        private val DEBUG_TARGET_CHECK = """
+            const cliEsbuildTargets = [];
+            const processArguments = process.argv;
+            for (let index = 1; index < processArguments.length; index += 1) {
+              const argument = processArguments[index];
+              if (argument === '--esbuild-target' && processArguments[index + 1] && !processArguments[index + 1].startsWith('-')) {
+                cliEsbuildTargets.push(processArguments[index + 1]);
+                index += 1;
+              } else if (argument.startsWith('--esbuild-target=')) {
+                cliEsbuildTargets.push(argument.slice('--esbuild-target='.length));
+              }
+            }
+            const reportedEsbuildTargets = [];
+            const addEsbuildTarget = (source, target) => {
+              const values = typeof target === 'string'
+                ? target.split(',').map(value => value.trim()).filter(Boolean)
+                : Array.isArray(target) && target.length > 0 && target.every(value => typeof value === 'string')
+                  ? target.flatMap(value => value.split(',').map(item => item.trim()).filter(Boolean))
+                  : [];
+              if (values.length > 0 && values.some(value => value.toLowerCase() !== 'esnext')) {
+                reportedEsbuildTargets.push(source + ': ' + values.join(', '));
+              }
+            };
+            if (cliEsbuildTargets.length > 0) {
+              cliEsbuildTargets.forEach(target => addEsbuildTarget('--esbuild-target', target));
+            } else if (config.esbuildTarget !== undefined && config.esbuildTarget !== null) {
+              addEsbuildTarget('esbuildTarget', config.esbuildTarget);
+            }
+            if (Array.isArray(config.plugins)) {
+              for (const plugin of config.plugins) {
+                if (plugin?.name === 'esbuild' && plugin.esbuildConfig?.target !== undefined) {
+                  addEsbuildTarget('@web/dev-server-esbuild', plugin.esbuildConfig.target);
+                }
+              }
+            }
+            if (reportedEsbuildTargets.length > 0) {
+              console.warn(
+                'WTR_IDE_DEBUG_WARNING: ' + reportedEsbuildTargets.join('; ') +
+                ' may transform JavaScript and shift breakpoint lines. Set the applicable target to \'esnext\' to avoid syntax transforms; TypeScript/JSX transforms may still apply.',
+              );
+            }
+        """.trimIndent()
 
         private fun deleteDirectory(directory: Path) {
             runCatching {
