@@ -5,16 +5,21 @@
 
     <!-- Public plugin name should be written in Title Case.
      Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-name -->
-    <name>Intellij-plugin-wtr</name>
+    <name>Web Test Runner</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
-    <vendor url="https://www.yourcompany.com">YourCompany</vendor>
+    <vendor email="tomasz@pluskiewicz.pl" url="https://github.com/tpluscode">Tomasz Pluskiewicz</vendor>
 
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
     <description><![CDATA[
-        Enter short description for your plugin here.<br>
-        <em>most HTML tags may be used</em>
+        <h3>Web Test Runner for JetBrains IDEs</h3>
+        <p>Run <a href="https://modern-web.dev/docs/test-runner/overview/">Web Test Runner</a> tests from WebStorm or IntelliJ IDEA Ultimate.</p>
+        <ul>
+            <li>Configure and run tests with native run configurations and IDE test results.</li>
+            <li>Rerun failed test files, use watch mode, and debug browser tests with the IDE JavaScript debugger.</li>
+            <li>Collect LCOV coverage and view covered and uncovered lines in the IDE.</li>
+        </ul>
         ]]></description>
 
     <!-- Product and plugin compatibility requirements.
