@@ -12,6 +12,7 @@ data class WtrCommandLine(
     val environmentVariables: Map<String, String> = emptyMap(),
     val watchOverride: Boolean = false,
     val coverageOverride: Boolean? = null,
+    val filePatterns: List<String> = emptyList(),
 )
 
 enum class WtrBrowserSelection(private val label: String) {
@@ -140,7 +141,15 @@ object WtrCommandLineBuilder {
             ?.let { mapOf("NODE_OPTIONS" to it) }
             .orEmpty()
 
-        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables, watchOverride, coverageOverride)
+        return WtrCommandLine(
+            nodeExecutable,
+            workingDirectory,
+            arguments,
+            environmentVariables,
+            watchOverride,
+            coverageOverride,
+            filePatterns,
+        )
     }
 
     private fun resolveNodeExecutable(value: String, workingDirectory: Path): String {

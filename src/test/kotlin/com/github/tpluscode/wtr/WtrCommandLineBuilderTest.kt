@@ -29,6 +29,22 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `command exposes file patterns separately from process arguments`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            files = "packages/lit-helpers/test/localizedLiteral.test.js test/**/*.test.js"
+        }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(
+            listOf("packages/lit-helpers/test/localizedLiteral.test.js", "test/**/*.test.js"),
+            command.filePatterns,
+        )
+        assertTrue(command.arguments.containsAll(command.filePatterns))
+    }
+
+    @Test
     fun `watch checkbox overrides WTR config without adding CLI flags`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = optionsWithRunner(projectDirectory)

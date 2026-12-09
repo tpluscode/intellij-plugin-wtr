@@ -31,6 +31,41 @@ class WtrReporterConfigBridgeTest {
     }
 
     @Test
+    fun `debug config reports the effective WTR source root`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        Files.writeString(userConfig, "export default { reporters: [] };")
+
+        fun assertSourceRoot(additionalArguments: String, expectedRoot: Path) {
+            val bridge = WtrReporterConfigBridge.create(
+                workingDirectory,
+                "",
+                additionalArguments,
+                debugMode = true,
+            )
+            try {
+                runNode(bridge.configFile, "await import(process.env.WTR_GENERATED_CONFIG_URL);")
+                assertEquals(
+                    expectedRoot.toAbsolutePath().normalize().toString(),
+                    Files.readString(checkNotNull(bridge.ideBrowserLauncherSourceRootFile)),
+                )
+            } finally {
+                bridge.close()
+            }
+        }
+
+        try {
+            assertSourceRoot("", workingDirectory)
+
+            Files.writeString(userConfig, "export default { rootDir: '../config-root', reporters: [] };")
+            assertSourceRoot("", workingDirectory.resolve("../config-root"))
+            assertSourceRoot("--root-dir ../cli-root", workingDirectory.resolve("../cli-root"))
+        } finally {
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
     fun `watch checkbox always overrides the config without modifying it`() {
         val workingDirectory = Files.createTempDirectory("wtr-config-test-")
         val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
@@ -479,6 +514,55 @@ class WtrReporterConfigBridgeTest {
                 const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
                 assert.equal(config.testRunnerHtml, 'custom.html');
                 assert.deepEqual(config.files, ['test/example.test.js']);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `debug config adds an identity source map for the selected JavaScript file`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val testFile = workingDirectory.resolve("test/example.test.js")
+        val source = "const answer = 42;\nconsole.log(answer);\n"
+        Files.createDirectories(testFile.parent)
+        Files.writeString(testFile, source)
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { plugins: [{ name: 'custom-plugin' }], reporters: [] };",
+        )
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf("test/example.test.js"),
+            false,
+            debugMode = true,
+        )
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                import path from 'node:path';
+                import { pathToFileURL } from 'node:url';
+
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.plugins[0].name, 'custom-plugin');
+                const sourceMapPlugin = config.plugins[1];
+                assert.equal(sourceMapPlugin.name, 'wtr-ide-original-source');
+                const source = 'const answer = 42;\nconsole.log(answer);\n';
+                const transformed = await sourceMapPlugin.transform({ path: '/test/example.test.js', body: source });
+                const sourceMapBase64 = transformed.body.match(/sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]+)/)?.[1];
+                assert.ok(sourceMapBase64);
+                const sourceMap = JSON.parse(Buffer.from(sourceMapBase64, 'base64').toString('utf8'));
+                assert.equal(sourceMap.sources[0], pathToFileURL(path.resolve(config.rootDir, config.files[0])).href);
+                assert.equal(sourceMap.sourcesContent[0], source);
+                assert.equal(sourceMap.mappings, 'AAAA;AACA');
+                assert.equal(
+                  await sourceMapPlugin.transform({ path: '/test/other.test.js', body: source }),
+                  undefined,
+                );
             """.trimIndent())
         } finally {
             bridge.close()

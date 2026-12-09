@@ -1,6 +1,7 @@
 package com.github.tpluscode.wtr
 
 import com.intellij.util.execution.ParametersListUtil
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Comparator
@@ -12,6 +13,7 @@ internal class WtrReporterConfigBridge private constructor(
     val coverageExpected: Boolean,
     val ideBrowserLauncherToken: String?,
     val ideBrowserLauncherReadyDirectory: Path?,
+    val ideBrowserLauncherSourceRootFile: Path?,
     private val temporaryDirectory: Path,
 ) : AutoCloseable {
     override fun close() {
@@ -77,6 +79,12 @@ internal class WtrReporterConfigBridge private constructor(
                 } else {
                     null
                 }
+                val ideBrowserLauncherSourceRootFile = ideBrowserLauncherReadyDirectory?.resolve("source-root")
+                val ideBrowserSourceMapFiles = if (debugMode) {
+                    sourceMapFiles(filesOverride, workingDirectory)
+                } else {
+                    emptyMap()
+                }
 
                 val generatedConfig = temporaryDirectory.resolve("web-test-runner.config.mjs")
                 Files.writeString(
@@ -92,6 +100,9 @@ internal class WtrReporterConfigBridge private constructor(
                         ideBrowserLauncherFile,
                         ideBrowserLauncherToken,
                         ideBrowserLauncherReadyDirectory,
+                        ideBrowserLauncherSourceRootFile,
+                        ideBrowserSourceMapFiles,
+                        rootDirOverride(extraArguments),
                         coverageReportPath,
                         coverageOverride,
                     ),
@@ -102,6 +113,7 @@ internal class WtrReporterConfigBridge private constructor(
                     coverageOverride == true,
                     ideBrowserLauncherToken,
                     ideBrowserLauncherReadyDirectory,
+                    ideBrowserLauncherSourceRootFile,
                     temporaryDirectory,
                 )
             } catch (exception: Exception) {
@@ -123,6 +135,9 @@ internal class WtrReporterConfigBridge private constructor(
             ideBrowserLauncherFile: Path?,
             ideBrowserLauncherToken: String?,
             ideBrowserLauncherReadyDirectory: Path?,
+            ideBrowserLauncherSourceRootFile: Path?,
+            ideBrowserSourceMapFiles: Map<String, String>,
+            rootDirOverride: String?,
             coverageReportPath: Path?,
             coverageOverride: Boolean?,
         ): String {
@@ -146,6 +161,63 @@ internal class WtrReporterConfigBridge private constructor(
             val ideBrowserLauncherImport = ideBrowserLauncherFile?.let {
                 "import createIdeBrowserLauncher from ${jsString(it.toUri().toASCIIString())};"
             }.orEmpty()
+            val ideBrowserSourceRootImport = if (ideBrowserLauncherSourceRootFile != null) {
+                "import { readFile, writeFile } from 'node:fs/promises';"
+            } else {
+                ""
+            }
+            val ideBrowserSourceRootSetup = ideBrowserLauncherSourceRootFile?.let { sourceRootFile ->
+                val rootDirExpression = rootDirOverride?.let(::jsString) ?: "config.rootDir ?? '.'"
+                """
+                    await writeFile(${jsString(sourceRootFile.toString())}, path.resolve(${jsString(workingDirectory.toString())}, $rootDirExpression));
+                """.trimIndent()
+            }.orEmpty()
+            val ideBrowserSourceMapSetup = if (ideBrowserSourceMapFiles.isEmpty()) {
+                ""
+            } else {
+                val sourceFiles = ideBrowserSourceMapFiles.entries.joinToString(",\n") {
+                    "[${jsString(it.key)}, ${jsString(it.value)}]"
+                }
+                """
+                    const ideBrowserSourceMapFiles = new Map([
+                      $sourceFiles
+                    ]);
+                    const ideBrowserSourceMapPlugin = {
+                      name: 'wtr-ide-original-source',
+                      async transform(context) {
+                        const sourceFile = ideBrowserSourceMapFiles.get(context.path);
+                        if (!sourceFile || typeof context.body !== 'string') return;
+                        let originalSource;
+                        try {
+                          originalSource = await readFile(new URL(sourceFile), 'utf8');
+                        } catch {
+                          return;
+                        }
+                        if (context.body !== originalSource) return;
+                        const sourceLines = originalSource.split(/\r\n|\r|\n/);
+                        if (sourceLines[sourceLines.length - 1] === '') sourceLines.pop();
+                        const sourceMap = {
+                          version: 3,
+                          file: context.path,
+                          sources: [sourceFile],
+                          sourcesContent: [originalSource],
+                          names: [],
+                          mappings: sourceLines.map((_, index) => index === 0 ? 'AAAA' : 'AACA').join(';'),
+                        };
+                        const sourceMapUrl = Buffer.from(JSON.stringify(sourceMap)).toString('base64');
+                        const separator = originalSource.endsWith('\n') || originalSource.endsWith('\r') ? '' : '\n';
+                        return {
+                          body: originalSource + separator + '//# sourceMappingURL=data:application/json;base64,' + sourceMapUrl,
+                        };
+                      },
+                    };
+                """.trimIndent()
+            }
+            val ideBrowserSourceMapConfig = if (ideBrowserSourceMapFiles.isEmpty()) {
+                null
+            } else {
+                "plugins: [...(config.plugins ?? []), ideBrowserSourceMapPlugin]"
+            }
             val ideBrowserLauncherSetup = if (debugMode) {
                 """
                     if (config.browsers != null && (!Array.isArray(config.browsers) || config.browsers.length > 0)) {
@@ -184,12 +256,14 @@ internal class WtrReporterConfigBridge private constructor(
                 watchConfig,
                 coverageConfig,
                 ideBrowserLauncherConfig,
+                ideBrowserSourceMapConfig,
                 "reporters",
             )
                 .joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};
                 $ideBrowserLauncherImport
+                $ideBrowserSourceRootImport
                 import { createRequire } from 'node:module';
                 import path from 'node:path';
                 import { pathToFileURL } from 'node:url';
@@ -201,6 +275,8 @@ internal class WtrReporterConfigBridge private constructor(
                 }
                 $rerunChecks
                 $debugTargetCheck
+                $ideBrowserSourceRootSetup
+                $ideBrowserSourceMapSetup
                 $ideBrowserLauncherSetup
                 if (typeof config.groups === 'string' || (Array.isArray(config.groups) && config.groups.some(group => group?.reporters !== undefined))) {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
@@ -242,6 +318,48 @@ internal class WtrReporterConfigBridge private constructor(
 
         private fun jsString(value: String): String =
             "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")}\""
+
+        private fun sourceMapFiles(files: List<String>?, workingDirectory: Path): Map<String, String> {
+            val normalizedWorkingDirectory = workingDirectory.toAbsolutePath().normalize()
+            return files.orEmpty().mapNotNull { filePattern ->
+                val path = runCatching { Path.of(filePattern) }.getOrNull() ?: return@mapNotNull null
+                val sourceFile = (if (path.isAbsolute) path else normalizedWorkingDirectory.resolve(path))
+                    .toAbsolutePath()
+                    .normalize()
+                    .takeIf { it.startsWith(normalizedWorkingDirectory) && Files.isRegularFile(it) }
+                    ?: return@mapNotNull null
+                val extension = sourceFile.fileName?.toString()?.substringAfterLast('.', "")?.lowercase()
+                if (extension != "js" && extension != "mjs") return@mapNotNull null
+                val relativePath = normalizedWorkingDirectory.relativize(sourceFile)
+                val remotePath = URI(
+                    null,
+                    null,
+                    "/${relativePath.toString().replace(java.io.File.separatorChar, '/')}",
+                    null,
+                ).rawPath
+                remotePath to sourceFile.toUri().toASCIIString()
+            }.toMap()
+        }
+
+        private fun rootDirOverride(arguments: List<String>): String? {
+            var rootDir: String? = null
+            var index = 0
+            while (index < arguments.size) {
+                val argument = arguments[index]
+                if (argument == "--") break
+                when {
+                    argument == "--root-dir" -> {
+                        arguments.getOrNull(index + 1)?.let { value ->
+                            rootDir = value
+                            index++
+                        }
+                    }
+                    argument.startsWith("--root-dir=") -> rootDir = argument.substringAfter('=')
+                }
+                index++
+            }
+            return rootDir
+        }
 
         private const val FILE_SCOPE_UNSAFE_MESSAGE =
             "The file-scoped WTR run cannot safely narrow this configuration. Remove configured groups or set rootDir to the run working directory."

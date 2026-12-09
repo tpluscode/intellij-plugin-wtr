@@ -14,6 +14,7 @@ import com.intellij.execution.ui.RunContentManager
 import com.intellij.javascript.debugger.JavaScriptDebugProcess
 import com.intellij.javascript.debugger.execution.JavaScriptDebugConfiguration
 import com.intellij.javascript.debugger.execution.JavascriptDebugConfigurationType
+import com.intellij.javascript.debugger.execution.RemoteUrlMappingBean
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
@@ -29,6 +30,7 @@ import org.jetbrains.wip.protocol.browser.Close as CloseBrowser
 import org.jetbrains.wip.protocol.emulation.SetFocusEmulationEnabled
 import org.jetbrains.wip.protocol.page.Close as ClosePage
 import org.jetbrains.wip.protocol.page.Navigate
+import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -51,6 +53,8 @@ internal class WtrIdeBrowserDebugSession(
     private val wtrProcess: ProcessHandler,
     private val token: String,
     private val readyDirectory: Path,
+    private val sourceRootFile: Path,
+    private val sourceFiles: List<Path>,
     private val emulateBrowserFocus: Boolean,
 ) : Disposable {
     private val parser = WtrIdeBrowserSessionParser(token)
@@ -179,6 +183,7 @@ internal class WtrIdeBrowserDebugSession(
     }
 
     private fun createDebugConfiguration(target: WtrIdeBrowserSession): JavaScriptDebugConfiguration {
+        val sourceRoot = readSourceRoot()
         val type = JavascriptDebugConfigurationType.getTypeInstance()
         val factory: ConfigurationFactory = type.configurationFactories.firstOrNull()
             ?: throw IllegalStateException("The IDE JavaScript Debug configuration factory is unavailable.")
@@ -189,7 +194,14 @@ internal class WtrIdeBrowserDebugSession(
         ).apply {
             uri = wtrIdeBrowserInitialUrl(target.url, emulateBrowserFocus)
             isUseFirstLineBreakpoints = true
+            applyWtrIdeBrowserSourceMappings(this, target.url, sourceRoot, sourceFiles)
         }
+    }
+
+    private fun readSourceRoot(): Path {
+        val value = Files.readString(sourceRootFile).trim()
+        if (value.isEmpty()) throw IllegalStateException("The WTR source root is unavailable.")
+        return Path.of(value).toAbsolutePath().normalize()
     }
 
     private fun emulateFocusAndNavigate(
@@ -375,4 +387,67 @@ internal class WtrIdeBrowserDebugSession(
         processes.forEach(::stopDebuggerProcess)
         disposeListenerIfSettled()
     }
+}
+
+internal fun wtrIdeBrowserSourceMappings(
+    url: String,
+    sourceRoot: Path,
+    sourceFiles: List<Path> = emptyList(),
+): List<RemoteUrlMappingBean> {
+    val uri = URI.create(url)
+    val remoteOrigin = "${uri.scheme}://${uri.rawAuthority}"
+    val normalizedSourceRoot = sourceRoot.toAbsolutePath().normalize()
+    val selectedFileMappings = sourceFiles.flatMap { sourceFile ->
+        val localFile = sourceFile.toAbsolutePath().normalize()
+        if (!localFile.startsWith(normalizedSourceRoot) || localFile == normalizedSourceRoot) {
+            return@flatMap emptyList()
+        }
+        val relativePath = normalizedSourceRoot.relativize(localFile)
+        val remotePath = URI(
+            null,
+            null,
+            "/${relativePath.toString().replace(java.io.File.separatorChar, '/')}",
+            null,
+        ).rawPath
+        val remoteQuery = uri.rawQuery?.takeIf(String::isNotEmpty)?.let { "?$it" }
+        val localDirectory = relativePath.parent?.let(normalizedSourceRoot::resolve)?.normalize()
+        val remoteDirectory = remotePath.substringBeforeLast('/')
+        listOfNotNull(
+            remoteQuery?.let { RemoteUrlMappingBean(localFile.toString(), "$remoteOrigin$remotePath$it") },
+            RemoteUrlMappingBean(localFile.toString(), "$remoteOrigin$remotePath"),
+            localDirectory?.let { RemoteUrlMappingBean(it.toString(), "$remoteOrigin$remoteDirectory/") },
+        )
+    }
+    val relativeSourcePath = uri.path
+        ?.removePrefix("/")
+        ?.takeIf(String::isNotEmpty)
+        ?.let(Path::of)
+    val sourceFileMapping = relativeSourcePath
+        ?.let(normalizedSourceRoot::resolve)
+        ?.normalize()
+        ?.takeIf { it.startsWith(normalizedSourceRoot) }
+        ?.let { localFile ->
+            RemoteUrlMappingBean(localFile.toString(), "$remoteOrigin${uri.rawPath}")
+        }
+    val sourceDirectoryMapping = relativeSourcePath
+        ?.parent
+        ?.let(normalizedSourceRoot::resolve)
+        ?.normalize()
+        ?.takeIf { it.startsWith(normalizedSourceRoot) }
+        ?.let { localDirectory ->
+            val remoteDirectory = uri.rawPath.substringBeforeLast('/', "")
+            RemoteUrlMappingBean(localDirectory.toString(), "$remoteOrigin$remoteDirectory/")
+        }
+    val rootMapping = RemoteUrlMappingBean(normalizedSourceRoot.toString(), remoteOrigin)
+    return (selectedFileMappings + listOfNotNull(sourceFileMapping, sourceDirectoryMapping, rootMapping))
+        .distinctBy { it.localFilePath to it.remoteUrl }
+}
+
+internal fun applyWtrIdeBrowserSourceMappings(
+    configuration: JavaScriptDebugConfiguration,
+    url: String,
+    sourceRoot: Path,
+    sourceFiles: List<Path> = emptyList(),
+) {
+    configuration.mappings = wtrIdeBrowserSourceMappings(url, sourceRoot, sourceFiles)
 }

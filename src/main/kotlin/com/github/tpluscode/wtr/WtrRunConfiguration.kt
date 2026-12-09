@@ -27,6 +27,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComponentContainer
+import java.nio.file.Files
 import java.nio.file.Path
 
 class WtrRunConfiguration(
@@ -51,6 +52,7 @@ class WtrRunConfiguration(
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
         return object : CommandLineState(environment) {
             private var reporterBridge: WtrReporterConfigBridge? = null
+            private var debugSourceFiles: List<Path> = emptyList()
 
             override fun startProcess(): ProcessHandler {
                 var bridge: WtrReporterConfigBridge? = null
@@ -82,6 +84,14 @@ class WtrRunConfiguration(
                         forceIdeBrowserDebugging = debugMode,
                         ideCoverageEnabled = ideCoverageEnabled,
                     )
+                    val sourceFiles = command.filePatterns.mapNotNull { pattern ->
+                        val file = runCatching { Path.of(pattern) }.getOrNull() ?: return@mapNotNull null
+                        (if (file.isAbsolute) file else command.workingDirectory.resolve(file))
+                            .toAbsolutePath()
+                            .normalize()
+                            .takeIf(Files::isRegularFile)
+                    }
+                    debugSourceFiles = sourceFiles
                     val commandLine = wtrProcessCommandLine(command.watchOverride)
                         .withExePath(command.nodeExecutable)
                         .withWorkDirectory(command.workingDirectory.toFile())
@@ -139,6 +149,8 @@ class WtrRunConfiguration(
                             processHandler,
                             checkNotNull(bridge.ideBrowserLauncherToken),
                             checkNotNull(bridge.ideBrowserLauncherReadyDirectory),
+                            checkNotNull(bridge.ideBrowserLauncherSourceRootFile),
+                            debugSourceFiles,
                             options.emulateBrowserFocus,
                         )
                     }
