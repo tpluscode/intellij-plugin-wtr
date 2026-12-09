@@ -4,6 +4,7 @@ import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.ExecutionResult
 import com.intellij.execution.Executor
+import com.intellij.coverage.CoverageExecutor
 import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
@@ -57,12 +58,14 @@ class WtrRunConfiguration(
                 var bridge: WtrReporterConfigBridge? = null
                 try {
                     val debugMode = environment.executor.id == WTR_DEBUG_EXECUTOR_ID
+                    val ideCoverageEnabled = wtrCoverageEnabled(environment.executor.id)
                     val filesOverride = failedTestFileOverride ?: options.mochaTestFile
                         .takeIf(String::isNotBlank)
                         ?.let(::listOf)
                     val baseCommand = buildCommandLine(
                         filesOverride = filesOverride,
                         forceIdeBrowserDebugging = debugMode,
+                        ideCoverageEnabled = ideCoverageEnabled,
                     )
                     val createdBridge = WtrReporterConfigBridge.create(
                         baseCommand.workingDirectory,
@@ -72,12 +75,14 @@ class WtrRunConfiguration(
                         filesOverride?.let { options.updateSnapshots },
                         baseCommand.watchOverride,
                         debugMode,
+                        baseCommand.coverageOverride,
                     )
                     bridge = createdBridge
                     val command = buildCommandLine(
                         createdBridge.configFile,
                         filesOverride,
                         forceIdeBrowserDebugging = debugMode,
+                        ideCoverageEnabled = ideCoverageEnabled,
                     )
                     val commandLine = wtrProcessCommandLine(command.watchOverride)
                         .withExePath(command.nodeExecutable)
@@ -89,6 +94,14 @@ class WtrRunConfiguration(
                         reporterBridge = bridgeToClose
                         processHandler.addProcessListener(object : ProcessListener {
                             override fun processTerminated(event: ProcessEvent) {
+                                bridgeToClose.coverageReportPath?.let { reportPath ->
+                                    WtrCoverageIntegration.importReport(
+                                        project,
+                                        reportPath,
+                                        baseCommand.workingDirectory,
+                                        bridgeToClose.coverageExpected,
+                                    )
+                                }
                                 bridgeToClose.close()
                                 reporterBridge = null
                             }
@@ -152,10 +165,12 @@ class WtrRunConfiguration(
 
     override fun getIcon() = WtrIcons.WTR
 
+    @Suppress("DEPRECATION")
     private fun buildCommandLine(
         configPathOverride: Path? = null,
         filesOverride: List<String>? = null,
         forceIdeBrowserDebugging: Boolean = false,
+        ideCoverageEnabled: Boolean = false,
     ): WtrCommandLine {
         validateMochaScope()
         return WtrCommandLineBuilder.build(
@@ -165,6 +180,7 @@ class WtrRunConfiguration(
             configPathOverride,
             filesOverride ?: options.mochaTestFile.takeIf(String::isNotBlank)?.let(::listOf),
             forceIdeBrowserDebugging,
+            ideCoverageEnabled,
         )
     }
 
@@ -211,3 +227,5 @@ internal enum class WtrConsoleMode {
 
 internal fun wtrConsoleMode(executorId: String): WtrConsoleMode =
     if (executorId == WTR_DEBUG_EXECUTOR_ID) WtrConsoleMode.DEBUG_TEST_TREE else WtrConsoleMode.RUN_TEST_TREE
+
+internal fun wtrCoverageEnabled(executorId: String): Boolean = executorId == CoverageExecutor.EXECUTOR_ID

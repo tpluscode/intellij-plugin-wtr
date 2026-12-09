@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -15,8 +17,8 @@ function createSession({ testRun = 1, testFile = 'test/example.test.js', browser
   };
 }
 
-function runReporter(reporter, testRun, sessions) {
-  reporter.onTestRunFinished({ testRun, sessions });
+function runReporter(reporter, testRun, sessions, testCoverage) {
+  reporter.onTestRunFinished({ testRun, sessions, testCoverage });
 }
 
 test('escapes TeamCity service-message values', () => {
@@ -117,6 +119,47 @@ test('reports successive watch runs without replaying stale failures', () => {
   assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testStarted')).length, 1);
   assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testFailed')).length, 0);
   assert.equal(subsequentMessages.filter(message => message.startsWith('##teamcity[testFinished')).length, 1);
+});
+
+test('writes fresh per-run LCOV data and removes stale watch-cycle coverage', () => {
+  const reportPath = path.join(os.tmpdir(), `wtr-coverage-${process.pid}-${Date.now()}`, 'lcov.info');
+  const writes = [];
+  const reporter = createTeamCityReporter({
+    coverageReportPath: reportPath,
+    coverageReportWriter: (coverageMap, file) => {
+      writes.push({ coverageMap, file });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `TN:\nSF:${coverageMap.source}\n`);
+    },
+    write: () => {},
+  });
+
+  try {
+    runReporter(reporter, 1, [], { coverageMap: { source: 'src/covered.js' } });
+    assert.equal(fs.readFileSync(reportPath, 'utf8'), 'TN:\nSF:src/covered.js\n');
+    assert.deepEqual(writes, [{ coverageMap: { source: 'src/covered.js' }, file: reportPath }]);
+
+    runReporter(reporter, 2, [], undefined);
+    assert.equal(fs.existsSync(reportPath), false);
+    assert.equal(writes.length, 1);
+  } finally {
+    fs.rmSync(path.dirname(reportPath), { recursive: true, force: true });
+  }
+});
+
+test('allows the bridge to configure coverage on an existing IDE reporter', () => {
+  const writes = [];
+  const reporter = createTeamCityReporter({
+    coverageReportWriter: (coverageMap, reportPath) => writes.push({ coverageMap, reportPath }),
+    write: () => {},
+  });
+  const coverageMap = { name: 'coverage-map' };
+
+  reporter.setCoverageReportPath('/tmp/wtr/lcov.info');
+  runReporter(reporter, 1, [], { coverageMap });
+
+  assert.equal(reporter.coverageReportPath, '/tmp/wtr/lcov.info');
+  assert.deepEqual(writes, [{ coverageMap, reportPath: '/tmp/wtr/lcov.info' }]);
 });
 
 test('brackets watch cycles so the IDE can finish and reset the test tree', () => {

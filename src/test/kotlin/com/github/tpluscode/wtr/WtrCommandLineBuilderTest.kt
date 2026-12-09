@@ -44,6 +44,32 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `only IDE coverage execution overrides WTR coverage configuration`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory)
+
+        val ordinaryRun = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+        val ideCoverage = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath, ideCoverageEnabled = true)
+
+        assertEquals(null, ordinaryRun.coverageOverride)
+        assertEquals(true, ideCoverage.coverageOverride)
+        options.additionalArguments = "--coverage"
+        assertEquals(null, WtrCommandLineBuilder.build(options, projectDirectory.absolutePath).coverageOverride)
+    }
+
+    @Test
+    fun `IDE coverage execution rejects conflicting additional argument`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory).apply {
+            additionalArguments = "--coverage=false"
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            WtrCommandLineBuilder.build(options, projectDirectory.absolutePath, ideCoverageEnabled = true)
+        }
+    }
+
+    @Test
     fun `debug uses the normal WTR session instead of manual mode`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = optionsWithRunner(projectDirectory)

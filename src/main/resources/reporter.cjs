@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 
 const REPORTER_MARKER = Symbol.for('pl.t-code.intellij-plugin-wtr.teamcity-reporter');
@@ -21,13 +22,33 @@ function emit(write, name, attributes = {}) {
   write(`##teamcity[${name}${formattedAttributes ? ` ${formattedAttributes}` : ''}]`);
 }
 
-function createTeamCityReporter({ write = message => process.stdout.write(`${message}\n`) } = {}) {
+function createTeamCityReporter(options = {}) {
+  const {
+    write = message => process.stdout.write(`${message}\n`),
+    coverageReportWriter = writeLcovReport,
+  } = options;
+  let coverageReportPath = options.coverageReportPath;
   let lastReportedTestRun = -1;
 
   const reporter = {
-    onTestRunFinished({ testRun, sessions }) {
+    setCoverageReportPath(reportPath) {
+      coverageReportPath = reportPath;
+    },
+    get coverageReportPath() {
+      return coverageReportPath;
+    },
+    onTestRunFinished({ testRun, sessions, testCoverage }) {
       if (testRun <= lastReportedTestRun) return;
       lastReportedTestRun = testRun;
+
+      if (coverageReportPath) {
+        try {
+          fs.rmSync(coverageReportPath, { force: true });
+          if (testCoverage?.coverageMap) coverageReportWriter(testCoverage.coverageMap, coverageReportPath);
+        } catch (error) {
+          process.stderr.write(`WTR_IDE_COVERAGE_ERROR: ${error.message || error}\n`);
+        }
+      }
 
       const currentSessions = sessions.filter(candidate => candidate.testRun === testRun);
       if (currentSessions.length === 0) {
@@ -46,6 +67,15 @@ function createTeamCityReporter({ write = message => process.stdout.write(`${mes
 
   reporter[REPORTER_MARKER] = true;
   return reporter;
+}
+
+function writeLcovReport(coverageMap, reportFile) {
+  const requireFromProject = createRequire(path.resolve(process.cwd(), 'package.json'));
+  const requireFromWtrCore = createRequire(requireFromProject.resolve('@web/test-runner-core'));
+  const { createContext } = requireFromWtrCore('istanbul-lib-report');
+  const reports = requireFromWtrCore('istanbul-reports');
+  const context = createContext({ dir: path.dirname(reportFile), coverageMap });
+  reports.create('lcovonly').execute(context);
 }
 
 function reportSession(session, write, relativeFile) {

@@ -35,11 +35,11 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         val state = Element("configuration")
 
         configuration.writeExternal(state)
-        listOf("manualBrowserDebugging", "ideBrowserDebugging").forEach { legacyOption ->
+        listOf("manualBrowserDebugging", "ideBrowserDebugging", "coverageMode").forEach { legacyOption ->
             state.addContent(
                 Element("option")
                     .setAttribute("name", legacyOption)
-                    .setAttribute("value", "true"),
+                    .setAttribute("value", if (legacyOption == "coverageMode") "ON" else "true"),
             )
         }
 
@@ -54,7 +54,7 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         assertEquals(true, restored.options.updateSnapshots)
         assertEquals(true, restored.options.emulateBrowserFocus)
         assertFalse(rewrittenState.getChildren("option").any {
-            it.getAttributeValue("name") in setOf("manualBrowserDebugging", "ideBrowserDebugging")
+            it.getAttributeValue("name") in setOf("manualBrowserDebugging", "ideBrowserDebugging", "coverageMode")
         })
     }
 

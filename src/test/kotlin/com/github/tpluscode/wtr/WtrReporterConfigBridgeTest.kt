@@ -19,7 +19,7 @@ class WtrReporterConfigBridgeTest {
         val generatedConfig = Files.readString(bridge.configFile)
 
         assertTrue(generatedConfig.contains(userConfig.toUri().toASCIIString()))
-        assertTrue(generatedConfig.contains("reporters.push(createTeamCityReporter())"))
+        assertTrue(generatedConfig.contains("reporters.push(createTeamCityReporter({"))
         assertTrue(generatedConfig.contains("...config, watch: false, reporters"))
         assertTrue(Files.exists(bridge.configFile))
         assertTrue(Files.readString(userConfig) == originalConfig)
@@ -68,6 +68,57 @@ class WtrReporterConfigBridgeTest {
         """.trimIndent())
         defaultBridge.close()
         deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `IDE coverage run gets a separate LCOV path while normal runs preserve WTR coverage`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val reporterPath = workingDirectory.resolve("reporter.cjs")
+        checkNotNull(javaClass.getResourceAsStream("/reporter.cjs")).use { input -> Files.copy(input, reporterPath) }
+        val originalConfig = "import createTeamCityReporter from '${reporterPath.toUri()}'; export default { coverage: true, coverageConfig: { reportDir: 'project-report', reporters: ['text'], threshold: { lines: 80 } }, reporters: [createTeamCityReporter()] };"
+        Files.writeString(userConfig, originalConfig)
+        val enabledBridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            coverageOverride = true,
+        )
+
+        try {
+            val reportPath = checkNotNull(enabledBridge.coverageReportPath)
+            assertTrue(reportPath.toString().endsWith("coverage/lcov.info"))
+            assertTrue(enabledBridge.coverageExpected)
+            val generatedConfig = Files.readString(enabledBridge.configFile)
+            assertTrue(generatedConfig.contains("coverage: true"))
+            assertTrue(generatedConfig.contains(reportPath.toString()))
+            assertTrue(Files.readString(userConfig) == originalConfig)
+            runNode(enabledBridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.coverage, true);
+                assert.equal(config.coverageConfig.reportDir, 'project-report');
+                assert.deepEqual(config.coverageConfig.reporters, ['text']);
+                assert.equal(config.reporters[0].coverageReportPath.endsWith('/coverage/lcov.info'), true);
+            """.trimIndent())
+        } finally {
+            enabledBridge.close()
+        }
+
+        val normalBridge = WtrReporterConfigBridge.create(workingDirectory, "", "")
+        try {
+            assertEquals(null, normalBridge.coverageReportPath)
+            assertFalse(normalBridge.coverageExpected)
+            runNode(normalBridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.coverage, true);
+                assert.equal(config.reporters[0].coverageReportPath, undefined);
+            """.trimIndent())
+        } finally {
+            normalBridge.close()
+            deleteDirectory(workingDirectory)
+        }
     }
 
     @Test

@@ -29,9 +29,13 @@
     <extensions defaultExtensionNs="com.intellij">
         <configurationType implementation="com.github.tpluscode.wtr.WtrConfigurationType"/>
         <programRunner implementation="com.github.tpluscode.wtr.WtrDebugProgramRunner"/>
+        <programRunner implementation="com.github.tpluscode.wtr.WtrCoverageProgramRunner"/>
         <runConfigurationProducer implementation="com.github.tpluscode.wtr.WtrMochaRunConfigurationProducer"/>
         <notificationGroup id="Web Test Runner File Scope" displayType="BALLOON"/>
         <notificationGroup id="Web Test Runner Debug" displayType="BALLOON"/>
+        <notificationGroup id="Web Test Runner Coverage" displayType="BALLOON"/>
+        <coverageEngine implementation="com.github.tpluscode.wtr.WtrCoverageEngine"/>
+        <coverageRunner implementation="com.github.tpluscode.wtr.WtrLcovCoverageRunner"/>
         <!-- If the plugin is published on JetBrains Marketplace, errors reported by users are available on the plugin page.
              See https://plugins.jetbrains.com/docs/marketplace/error-handler.html#developers-side for details. -->
         <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter"/>

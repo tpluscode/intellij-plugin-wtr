@@ -49,6 +49,12 @@ export default {
 
 The bundled reporter resource is `src/main/resources/reporter.cjs`. It reports completed test runs (not incremental per-file progress), including nested suites, browser/file labels, skipped tests, test failures and session errors. WTR's watch-menu redisplay hook is intentionally not used, so older sessions are not replayed into the test tree.
 
+## Code coverage
+
+Choose **Run with Coverage** from the IDE's Run menu to collect and display WTR coverage, including covered and uncovered lines in the editor. The plugin enables coverage for that run and imports a separate LCOV file into the IDE's JavaScript coverage view without changing the project's `coverageConfig`, thresholds, report directory, or configured reporters. Ordinary Run and Debug preserve the project's coverage setting; remove any `--coverage` additional argument when using the IDE action. Previously saved coverage-selector values are ignored.
+
+Coverage collection depends on the WTR browser and project setup. WTR's native instrumentation requires its Chromium/Puppeteer launcher; other browsers need project-configured instrumentation. The IDE Debug launcher does not expose Chromium coverage collection, so use **Run with Coverage** with a coverage-capable WTR launcher. If WTR produces no LCOV data, the IDE shows a warning. Editor markers are covered by a platform test, but live Coverage tool-window and editor rendering have not been manually verified.
+
 ## Watch mode
 
 The run configuration's **Watch** checkbox is off by default and overrides the WTR config, preventing an unsolicited watch session. Select it to keep the run active and rerun tests when files change. Watch runs use an IDE pseudo-terminal because WTR requires a TTY; ordinary runs remain pipe-based. The temporary config bridge applies this choice without changing the project's configuration, and the reporter processes each completed rerun once without replaying results from previous cycles.

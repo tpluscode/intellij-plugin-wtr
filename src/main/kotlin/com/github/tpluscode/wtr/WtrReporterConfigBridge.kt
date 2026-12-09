@@ -8,6 +8,8 @@ import java.util.UUID
 
 internal class WtrReporterConfigBridge private constructor(
     val configFile: Path,
+    val coverageReportPath: Path?,
+    val coverageExpected: Boolean,
     val ideBrowserLauncherToken: String?,
     val ideBrowserLauncherReadyDirectory: Path?,
     private val temporaryDirectory: Path,
@@ -33,6 +35,7 @@ internal class WtrReporterConfigBridge private constructor(
             updateSnapshotsOverride: Boolean? = null,
             watchOverride: Boolean = false,
             debugMode: Boolean = false,
+            coverageOverride: Boolean? = null,
         ): WtrReporterConfigBridge {
             val extraArguments = try {
                 ParametersListUtil.parse(additionalArguments)
@@ -51,6 +54,11 @@ internal class WtrReporterConfigBridge private constructor(
                 WtrReporterConfigBridge::class.java.getResourceAsStream("/reporter.cjs")?.use { input ->
                     Files.copy(input, reporterFile)
                 } ?: throw IllegalStateException("The bundled WTR reporter resource is missing.")
+                val coverageReportPath = if (coverageOverride == true) {
+                    temporaryDirectory.resolve("coverage/lcov.info")
+                } else {
+                    null
+                }
 
                 val ideBrowserLauncherFile = if (debugMode) {
                     temporaryDirectory.resolve("ide-browser-launcher.mjs").also { launcherFile ->
@@ -81,10 +89,14 @@ internal class WtrReporterConfigBridge private constructor(
                         ideBrowserLauncherFile,
                         ideBrowserLauncherToken,
                         ideBrowserLauncherReadyDirectory,
+                        coverageReportPath,
+                        coverageOverride,
                     ),
                 )
                 return WtrReporterConfigBridge(
                     generatedConfig,
+                    coverageReportPath,
+                    coverageOverride == true,
                     ideBrowserLauncherToken,
                     ideBrowserLauncherReadyDirectory,
                     temporaryDirectory,
@@ -123,6 +135,8 @@ internal class WtrReporterConfigBridge private constructor(
             ideBrowserLauncherFile: Path?,
             ideBrowserLauncherToken: String?,
             ideBrowserLauncherReadyDirectory: Path?,
+            coverageReportPath: Path?,
+            coverageOverride: Boolean?,
         ): String {
             val userConfigImport = userConfig?.let { "const configModule = await import(${jsString(it.toUri().toASCIIString())});" }
                 ?: "const configModule = { default: {} };"
@@ -139,6 +153,7 @@ internal class WtrReporterConfigBridge private constructor(
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
             val watchConfig = "watch: $watchOverride"
+            val coverageConfig = coverageOverride?.let { "coverage: $it" }
             val debugTargetCheck = if (debugMode) DEBUG_TARGET_CHECK else ""
             val ideBrowserLauncherImport = ideBrowserLauncherFile?.let {
                 "import createIdeBrowserLauncher from ${jsString(it.toUri().toASCIIString())};"
@@ -177,6 +192,7 @@ internal class WtrReporterConfigBridge private constructor(
                 filesConfig,
                 snapshotsConfig,
                 watchConfig,
+                coverageConfig,
                 ideBrowserLauncherConfig,
                 "reporters",
             )
@@ -217,7 +233,19 @@ internal class WtrReporterConfigBridge private constructor(
                 }
 
                 const marker = Symbol.for('pl.t-code.intellij-plugin-wtr.teamcity-reporter');
-                if (!reporters.some(reporter => reporter?.[marker])) reporters.push(createTeamCityReporter());
+                const ideReporter = reporters.find(reporter => reporter?.[marker]);
+                if (ideReporter) {
+                  if (${coverageReportPath != null}) {
+                    if (typeof ideReporter.setCoverageReportPath !== 'function') {
+                      throw new Error('The configured IDE reporter cannot write the IDE coverage report. Update its bundled reporter version.');
+                    }
+                    ideReporter.setCoverageReportPath(${coverageReportPath?.let { jsString(it.toString()) }});
+                  }
+                } else {
+                  reporters.push(createTeamCityReporter({
+                    coverageReportPath: ${coverageReportPath?.let { jsString(it.toString()) } ?: "null"},
+                  }));
+                }
                 export default { ...config, $configProperties, rootDir: config.rootDir ?? ${jsString(workingDirectory.toString())} };
             """.trimIndent()
         }

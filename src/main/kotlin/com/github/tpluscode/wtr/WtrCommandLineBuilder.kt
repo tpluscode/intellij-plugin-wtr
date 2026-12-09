@@ -11,6 +11,7 @@ data class WtrCommandLine(
     val arguments: List<String>,
     val environmentVariables: Map<String, String> = emptyMap(),
     val watchOverride: Boolean = false,
+    val coverageOverride: Boolean? = null,
 )
 
 enum class WtrBrowserSelection(private val label: String) {
@@ -35,6 +36,7 @@ object WtrCommandLineBuilder {
         configPathOverride: Path? = null,
         filesOverride: List<String>? = null,
         forceIdeBrowserDebugging: Boolean = false,
+        ideCoverageEnabled: Boolean = false,
     ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
@@ -64,6 +66,7 @@ object WtrCommandLineBuilder {
         val browserSelection = parseBrowserSelection(options.browserSelection)
         val ideBrowserDebugging = forceIdeBrowserDebugging
         val watchOverride = options.watchEnabled && !ideBrowserDebugging
+        val coverageOverride = true.takeIf { ideCoverageEnabled }
 
         require(extraArguments.none { it.isOption("--manual") }) {
             "The IDE test tree cannot be combined with WTR --manual mode. Remove it from additional arguments."
@@ -76,6 +79,11 @@ object WtrCommandLineBuilder {
         }
         require(extraArguments.none { it.isOption("--watch") || it.isOption("--no-watch") }) {
             "Use the Watch checkbox instead of setting --watch or --no-watch in additional arguments."
+        }
+        if (coverageOverride != null) {
+            require(extraArguments.none { it.isOption("--coverage") }) {
+                "Do not set --coverage in additional arguments when using the IDE's Run with Coverage action."
+            }
         }
         if (browserSelection != WtrBrowserSelection.INHERIT) {
             require(extraArguments.none { argument -> browserFlags.any { flag -> argument.isOption(flag) } }) {
@@ -129,7 +137,7 @@ object WtrCommandLineBuilder {
             ?.let { mapOf("NODE_OPTIONS" to it) }
             .orEmpty()
 
-        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables, watchOverride)
+        return WtrCommandLine(nodeExecutable, workingDirectory, arguments, environmentVariables, watchOverride, coverageOverride)
     }
 
     private fun resolveNodeExecutable(value: String, workingDirectory: Path): String {
