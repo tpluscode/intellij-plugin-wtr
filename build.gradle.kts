@@ -37,5 +37,6 @@ dependencies {
         // Add plugin dependencies for compilation here:
         bundledPlugin("JavaScript")
         bundledPlugin("JavaScriptDebugger")
+        bundledPlugin("intellij.testRunner.plugin")
     }
 }
