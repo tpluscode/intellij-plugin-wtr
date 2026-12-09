@@ -29,6 +29,7 @@ class WtrCoverageIntegrationTest : BasePlatformTestCase() {
         assertTrue(engine.isApplicableTo(configuration))
         assertTrue(runner.acceptsCoverageEngine(engine))
         assertNotNull("Run with Coverage must have an available program runner", ProgramRunner.getRunner(CoverageExecutor.EXECUTOR_ID, configuration))
+        assertNotNull("Debug must have an available program runner", ProgramRunner.getRunner(WTR_DEBUG_EXECUTOR_ID, configuration))
         assertEquals("info", runner.dataFileExtension)
         val ideCoverage = engine.createCoverageEnabledConfiguration(configuration)
         assertFalse("Coverage is not enabled for ordinary execution by default", ideCoverage.isCoverageEnabled)
