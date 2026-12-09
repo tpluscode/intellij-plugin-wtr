@@ -18,7 +18,6 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFile
 import com.intellij.openapi.application.PathManager
 import java.nio.file.Files
@@ -40,7 +39,7 @@ class WtrCoverageEngine : CoverageEngine() {
             CoverageRunner.EP_NAME.extensionList.first { it.acceptsCoverageEngine(this) },
         ) {}
 
-    override fun createEmptyCoverageSuite(runner: CoverageRunner): CoverageSuite = EmptyWtrCoverageSuite(this)
+    override fun createEmptyCoverageSuite(runner: CoverageRunner): CoverageSuite = EmptyWtrCoverageSuite(javascriptEngine)
 
     override fun createCoverageSuite(
         name: String,
@@ -48,7 +47,7 @@ class WtrCoverageEngine : CoverageEngine() {
         runner: CoverageRunner,
         fileProvider: CoverageFileProvider,
         timestamp: Long,
-    ): CoverageSuite = WtrCoverageSuite(name, project, runner, fileProvider, timestamp, this)
+    ): CoverageSuite = WtrCoverageSuite(name, project, runner, fileProvider, timestamp, javascriptEngine)
 
     override fun getCoverageAnnotator(project: Project): CoverageAnnotator = javascriptEngine.getCoverageAnnotator(project)
 
@@ -56,16 +55,6 @@ class WtrCoverageEngine : CoverageEngine() {
         javascriptEngine.coverageEditorHighlightingApplicableTo(file)
 
     override fun getQualifiedNames(file: PsiFile): Set<String> = javascriptEngine.getQualifiedNames(file)
-
-    override fun getQualifiedName(outputFile: Path, sourceFile: PsiFile): String? =
-        javascriptEngine.getQualifiedNames(sourceFile).firstOrNull()
-
-    override fun coverageProjectViewStatisticsApplicableTo(file: VirtualFile): Boolean =
-        javascriptEngine.coverageProjectViewStatisticsApplicableTo(file)
-
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun collectSrcLinesForUntouchedFile(file: java.io.File, suites: com.intellij.coverage.CoverageSuitesBundle): List<Int> =
-        javascriptEngine.collectSrcLinesForUntouchedFile(file, suites).orEmpty()
 
     override fun createCoverageViewExtension(project: Project, suitesBundle: com.intellij.coverage.CoverageSuitesBundle): CoverageViewExtension =
         javascriptEngine.createCoverageViewExtension(project, suitesBundle)

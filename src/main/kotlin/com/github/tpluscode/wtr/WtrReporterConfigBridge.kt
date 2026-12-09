@@ -23,7 +23,6 @@ internal class WtrReporterConfigBridge private constructor(
     }
 
     companion object {
-        private val configExtensions = listOf("js", "cjs", "mjs")
         private const val MANUAL_SETUP_MESSAGE =
             "The IDE test tree cannot safely wrap this WTR configuration. Add the bundled reporter manually; see the WTR test-tree setup in the README."
 
@@ -46,7 +45,11 @@ internal class WtrReporterConfigBridge private constructor(
                 "$MANUAL_SETUP_MESSAGE Use the dedicated WTR config field instead of --config in additional arguments."
             }
 
-            val userConfig = findConfig(workingDirectory, configuredConfigPath)
+            val userConfig = WtrConfigDiscovery.findConfig(
+                workingDirectory,
+                configuredConfigPath,
+                "$MANUAL_SETUP_MESSAGE Multiple web-test-runner.config files were found. Set the config field explicitly.",
+            )
             val temporaryDirectory = Files.createTempDirectory("wtr-ide-reporter-")
             val ideBrowserLauncherToken = if (debugMode) UUID.randomUUID().toString() else null
             try {
@@ -108,21 +111,6 @@ internal class WtrReporterConfigBridge private constructor(
             }
         }
 
-        private fun findConfig(workingDirectory: Path, configuredConfigPath: String): Path? {
-            if (configuredConfigPath.isNotBlank()) {
-                val path = Path.of(configuredConfigPath).let { if (it.isAbsolute) it else workingDirectory.resolve(it) }
-                return path.toAbsolutePath().normalize()
-            }
-
-            val candidates = configExtensions.mapNotNull { extension ->
-                workingDirectory.resolve("web-test-runner.config.$extension")
-                    .takeIf(Files::isRegularFile)
-            }
-            require(candidates.size <= 1) {
-                "$MANUAL_SETUP_MESSAGE Multiple web-test-runner.config files were found. Set the config field explicitly."
-            }
-            return candidates.singleOrNull()
-        }
 
         private fun generateConfig(
             reporterFile: Path,
@@ -174,17 +162,19 @@ internal class WtrReporterConfigBridge private constructor(
                       readyDirectory: ${jsString(checkNotNull(ideBrowserLauncherReadyDirectory).toString())},
                       startupTimeoutMs: 60000,
                     });
-                    const maxIdeTestTimeout = 2147483647;
-                    const ideDebugTimeout = (value, minimum) => {
-                      const duration = Number(value ?? minimum);
-                      return Number.isFinite(duration) ? Math.min(maxIdeTestTimeout, Math.max(duration, minimum)) : minimum;
+                    const maxBrowserStartTimeout = 2147483647;
+                    const ideDebugBrowserStartTimeout = value => {
+                      const duration = Number(value ?? 30000);
+                      return Number.isFinite(duration)
+                        ? Math.min(maxBrowserStartTimeout, Math.max(duration, 120000))
+                        : 120000;
                     };
                 """.trimIndent()
             } else {
                 ""
             }
             val ideBrowserLauncherConfig = if (debugMode) {
-                "browsers: [ideBrowserLauncher], browserStartTimeout: ideDebugTimeout(config.browserStartTimeout ?? 30000, 120000), testsStartTimeout: maxIdeTestTimeout, testsFinishTimeout: maxIdeTestTimeout"
+                "browsers: [ideBrowserLauncher], browserStartTimeout: ideDebugBrowserStartTimeout(config.browserStartTimeout ?? 30000)"
             } else {
                 null
             }

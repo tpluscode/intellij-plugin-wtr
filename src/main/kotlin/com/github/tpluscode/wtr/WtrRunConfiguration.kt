@@ -24,8 +24,6 @@ import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
 import com.intellij.openapi.actionSystem.CommonDataKeys
-import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
-import com.intellij.javascript.nodejs.interpreter.local.NodeJsLocalInterpreter
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComponentContainer
@@ -44,7 +42,7 @@ class WtrRunConfiguration(
 
     override fun checkConfiguration() {
         try {
-            buildCommandLine()
+            buildCommandLine(allowMissingRunner = true)
         } catch (exception: IllegalArgumentException) {
             throw RuntimeConfigurationError(exception.message ?: "Invalid Web Test Runner configuration.")
         }
@@ -171,6 +169,7 @@ class WtrRunConfiguration(
         filesOverride: List<String>? = null,
         forceIdeBrowserDebugging: Boolean = false,
         ideCoverageEnabled: Boolean = false,
+        allowMissingRunner: Boolean = false,
     ): WtrCommandLine {
         validateMochaScope()
         return WtrCommandLineBuilder.build(
@@ -181,6 +180,7 @@ class WtrRunConfiguration(
             filesOverride ?: options.mochaTestFile.takeIf(String::isNotBlank)?.let(::listOf),
             forceIdeBrowserDebugging,
             ideCoverageEnabled,
+            allowMissingRunner,
         )
     }
 
@@ -204,16 +204,7 @@ class WtrRunConfiguration(
     }
 
     private fun resolveNodeExecutable(): String {
-        val referenceName = options.nodeInterpreter.takeIf(String::isNotEmpty)
-        val interpreter = try {
-            NodeJsInterpreterRef.create(referenceName).resolve(project)
-        } catch (exception: Exception) {
-            if (referenceName != null) return referenceName
-            throw IllegalArgumentException("Unable to resolve the project Node.js interpreter.", exception)
-        }
-        val localInterpreter = NodeJsLocalInterpreter.tryCast(interpreter)
-            ?: throw IllegalArgumentException("Only local Node.js interpreters are supported by Web Test Runner.")
-        return localInterpreter.interpreterSystemDependentPath
+        return WtrNodeInterpreterReference.resolveLocalExecutable(project, options.nodeInterpreter)
     }
 }
 

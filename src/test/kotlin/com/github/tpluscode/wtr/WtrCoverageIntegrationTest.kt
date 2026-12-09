@@ -7,10 +7,11 @@ import com.intellij.coverage.CoverageLineMarkerRenderer
 import com.intellij.coverage.CoverageRunner
 import com.intellij.coverage.CoverageSuitesBundle
 import com.intellij.execution.runners.ProgramRunner
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.colors.CodeInsightColors
 import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.vfs.LocalFileSystem
-import com.intellij.psi.PsiFile
+import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.psi.PsiManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -40,14 +41,23 @@ class WtrCoverageIntegrationTest : BasePlatformTestCase() {
     }
 
     fun testLoadsLcovIntoTheIdeCoverageDataModel() {
-        val directory = Files.createTempDirectory(Path.of("build").toAbsolutePath(), "wtr-lcov-test-")
-        val source = directory.resolve("sample.js")
+        val sourceDirectory = Files.createTempDirectory("wtr-coverage-source-")
+        val source = sourceDirectory.resolve("sample.js")
         Files.writeString(
             source,
             "export function covered() { return true; }\nexport function uncovered() { return false; }\n",
         )
-        val virtualFile = checkNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(source))
-        val sourceFile = checkNotNull(PsiManager.getInstance(project).findFile(virtualFile))
+        val localFileSystem = LocalFileSystem.getInstance()
+        val sourceRootVirtualFile = checkNotNull(localFileSystem.refreshAndFindFileByNioFile(sourceDirectory))
+        ApplicationManager.getApplication().runWriteAction {
+            ModuleRootManager.getInstance(module).modifiableModel.apply {
+                addContentEntry(sourceRootVirtualFile).addSourceFolder(sourceRootVirtualFile, false)
+                commit()
+            }
+        }
+        val sourceVirtualFile = checkNotNull(localFileSystem.refreshAndFindFileByNioFile(source))
+        val sourceFile = checkNotNull(PsiManager.getInstance(project).findFile(sourceVirtualFile))
+        val directory = Files.createTempDirectory("wtr-lcov-report-")
         val report = directory.resolve("lcov.info")
         Files.writeString(
             report,
@@ -101,12 +111,11 @@ end_of_record
                 assertEquals(CodeInsightColors.LINE_FULL_COVERAGE, markers()[0])
                 assertEquals(CodeInsightColors.LINE_NONE_COVERAGE, markers()[1])
 
-                val getQualifiedName = CoverageEngine::class.java
-                    .getDeclaredMethod("getQualifiedName", Path::class.java, PsiFile::class.java)
-                    .apply { isAccessible = true }
-                val qualifiedName = getQualifiedName.invoke(WtrCoverageEngine(), source, sourceFile) as String?
-                assertNotNull("The WTR engine must map editor files to JavaScript coverage names", qualifiedName)
-                assertTrue("The editor lookup name must match an LCOV entry", projectData.classes.containsKey(qualifiedName))
+                val qualifiedNames = WtrCoverageEngine().getQualifiedNames(sourceFile)
+                assertTrue(
+                    "The editor lookup names must match an LCOV entry",
+                    qualifiedNames.any(projectData.classes::containsKey),
+                )
             } finally {
                 manager.unregisterCoverageSuite(suite)
             }
@@ -114,6 +123,7 @@ end_of_record
             Files.deleteIfExists(report)
             Files.deleteIfExists(directory.resolve("absolute-lcov.info"))
             Files.deleteIfExists(source)
+            Files.deleteIfExists(sourceDirectory)
             Files.deleteIfExists(directory)
         }
     }

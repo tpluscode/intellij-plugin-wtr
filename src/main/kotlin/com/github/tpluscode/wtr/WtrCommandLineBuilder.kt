@@ -37,6 +37,7 @@ object WtrCommandLineBuilder {
         filesOverride: List<String>? = null,
         forceIdeBrowserDebugging: Boolean = false,
         ideCoverageEnabled: Boolean = false,
+        allowMissingRunner: Boolean = false,
     ): WtrCommandLine {
         val projectDirectory = projectBasePath
             ?.takeIf(String::isNotBlank)
@@ -50,9 +51,11 @@ object WtrCommandLineBuilder {
             "Working directory does not exist: $workingDirectory"
         }
 
-        val runnerScript = resolvePath(workingDirectory, options.runnerScript.ifBlank { DEFAULT_RUNNER_PATH })
-        require(Files.isRegularFile(runnerScript)) {
-            "Web Test Runner entry script does not exist: $runnerScript"
+        val runnerScript = try {
+            WtrRunnerDiscovery.resolve(projectDirectory, workingDirectory, options.runnerScript)
+        } catch (exception: WtrRunnerNotFoundException) {
+            if (!allowMissingRunner) throw exception
+            workingDirectory.resolve(DEFAULT_RUNNER_PATH).normalize()
         }
 
         val nodeExecutable = resolveNodeExecutable(resolvedNodeExecutable ?: options.nodeInterpreter, workingDirectory)

@@ -27,6 +27,7 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>JavaScript</depends>
     <depends>JavaScriptDebugger</depends>
+    <depends>intellij.testRunner.plugin</depends>
 
 
     <!-- Extensions defined by the plugin.
@@ -39,6 +40,7 @@
         <notificationGroup id="Web Test Runner File Scope" displayType="BALLOON"/>
         <notificationGroup id="Web Test Runner Debug" displayType="BALLOON"/>
         <notificationGroup id="Web Test Runner Coverage" displayType="BALLOON"/>
+        <notificationGroup id="Web Test Runner Groups" displayType="BALLOON"/>
         <coverageEngine implementation="com.github.tpluscode.wtr.WtrCoverageEngine"/>
         <coverageRunner implementation="com.github.tpluscode.wtr.WtrLcovCoverageRunner"/>
         <!-- If the plugin is published on JetBrains Marketplace, errors reported by users are available on the plugin page.

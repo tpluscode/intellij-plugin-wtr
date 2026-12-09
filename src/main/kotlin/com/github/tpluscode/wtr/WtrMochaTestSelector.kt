@@ -2,7 +2,6 @@ package com.github.tpluscode.wtr
 
 import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.lang.javascript.psi.JSLiteralExpression
-import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.psi.PsiElement
 import java.nio.file.Path
 
@@ -40,9 +39,6 @@ internal object WtrMochaTestSelector {
         return Path.of(virtualFile.path).toAbsolutePath().normalize() == expectedFile.toAbsolutePath().normalize()
     }
 
-    private fun declarationName(declaration: JSCallExpression): String? {
-        val method = declaration.methodExpression as? JSReferenceExpression ?: return null
-        if (method.qualifier != null) return null
-        return method.referenceName?.takeIf(supportedDeclarations::contains)
-    }
+    private fun declarationName(declaration: JSCallExpression): String? =
+        declaration.methodExpression?.text?.takeIf(supportedDeclarations::contains)
 }

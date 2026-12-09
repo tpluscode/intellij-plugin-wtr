@@ -125,7 +125,7 @@ class WtrReporterConfigBridgeTest {
     fun `Debug bridge uses the IDE launcher and normal reporting by default`() {
         val workingDirectory = Files.createTempDirectory("wtr-config-test-")
         val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
-        val originalConfig = "export default { watch: true, browserStartTimeout: Infinity, testsStartTimeout: Infinity, testsFinishTimeout: Infinity, reporters: [] };"
+        val originalConfig = "export default { watch: true, browserStartTimeout: Infinity, testsStartTimeout: 321, testsFinishTimeout: 654, reporters: [] };"
         Files.writeString(userConfig, originalConfig)
         val bridge = WtrReporterConfigBridge.create(
             workingDirectory,
@@ -150,10 +150,8 @@ class WtrReporterConfigBridgeTest {
                 assert.equal(config.browsers.length, 1);
                 assert.equal(config.browserStartTimeout, 120000);
                 assert.ok(Number.isFinite(config.browserStartTimeout));
-                assert.equal(config.testsStartTimeout, 2147483647);
-                assert.equal(config.testsFinishTimeout, 2147483647);
-                assert.ok(Number.isFinite(config.testsStartTimeout));
-                assert.ok(Number.isFinite(config.testsFinishTimeout));
+                assert.equal(config.testsStartTimeout, 321);
+                assert.equal(config.testsFinishTimeout, 654);
                 assert.ok(config.reporters.length > 0);
                 const launcher = config.browsers[0];
                 await launcher.initialize(config, ['test/one.test.js']);

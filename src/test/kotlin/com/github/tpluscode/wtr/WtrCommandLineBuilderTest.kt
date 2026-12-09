@@ -3,6 +3,7 @@ package com.github.tpluscode.wtr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -309,6 +310,141 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `discovers a single WTR installation under a workspace package`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val packageRunner = File(
+            projectDirectory,
+            "packages/app/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}",
+        ).apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+
+        val command = WtrCommandLineBuilder.build(WtrOptions(), projectDirectory.absolutePath)
+
+        assertEquals(packageRunner.absolutePath, command.arguments.single())
+    }
+
+    @Test
+    fun `prefers project root installation when packages also install WTR`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val rootRunner = File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        File(projectDirectory, "packages/app/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}").apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+
+        val command = WtrCommandLineBuilder.build(WtrOptions(), projectDirectory.absolutePath)
+
+        assertEquals(rootRunner.absolutePath, command.arguments.single())
+    }
+
+    @Test
+    fun `runner dropdown candidates are ordered by distance from working directory`() {
+        val projectDirectory = temporaryFolder.newFolder("project").toPath()
+        val rootRunner = projectDirectory.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val workingDirectory = projectDirectory.resolve("packages/app")
+        val workingRunner = workingDirectory.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val otherRunner = projectDirectory.resolve("packages/docs/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}").toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+
+        val candidates = WtrRunnerDiscovery.discover(projectDirectory, workingDirectory)
+
+        assertEquals(
+            listOf(workingRunner.toPath(), rootRunner.toPath(), otherRunner.toPath()).map { it.toAbsolutePath().normalize() },
+            candidates,
+        )
+    }
+
+    @Test
+    fun `runner discovery includes hoisted ancestor installations`() {
+        val repositoryRoot = temporaryFolder.newFolder("repository").toPath()
+        val projectDirectory = repositoryRoot.resolve("packages/app").toFile().apply { mkdirs() }.toPath()
+        val hoistedRunner = repositoryRoot.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+
+        assertEquals(
+            listOf(hoistedRunner.toPath().toAbsolutePath().normalize()),
+            WtrRunnerDiscovery.discover(projectDirectory, projectDirectory),
+        )
+    }
+
+    @Test
+    fun `runner discovery returns no dropdown candidates when WTR is not installed`() {
+        val projectDirectory = temporaryFolder.newFolder("project").toPath()
+
+        assertTrue(WtrRunnerDiscovery.discover(projectDirectory, projectDirectory).isEmpty())
+    }
+
+    @Test
+    fun `selects the nearest runner when multiple package installations exist`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val appRunner = File(projectDirectory, "packages/app/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}").apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        File(projectDirectory, "packages/docs/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}").apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+
+        val command = WtrCommandLineBuilder.build(
+            WtrOptions().apply { workingDirectory = "packages/app" },
+            projectDirectory.absolutePath,
+        )
+
+        assertEquals(appRunner.absolutePath, command.arguments.single())
+    }
+
+    @Test
+    fun `explicit runner script overrides discovered root installation`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val explicitRunner = File(projectDirectory, "tools/wtr.js").apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val options = WtrOptions().apply { runnerScript = "tools/wtr.js" }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(explicitRunner.absolutePath, command.arguments.single())
+    }
+
+    @Test
+    fun `legacy default runner path remains an auto-discovery setting`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val packageRunner = File(
+            projectDirectory,
+            "packages/app/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}",
+        ).apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val options = WtrOptions().apply { runnerScript = WtrCommandLineBuilder.DEFAULT_RUNNER_PATH }
+
+        val command = WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
+
+        assertEquals(packageRunner.absolutePath, command.arguments.single())
+    }
+
+    @Test
     fun `rejects missing runner scripts and conflicting structured arguments`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = WtrOptions()
@@ -324,6 +460,26 @@ class WtrCommandLineBuilderTest {
             assertThrows(IllegalArgumentException::class.java) {
                 WtrCommandLineBuilder.build(conflictingOptions, projectDirectory.absolutePath)
             }
+        }
+    }
+
+    @Test
+    fun `missing runner is allowed during configuration validation but fails when starting`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = WtrOptions()
+
+        val validationCommand = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            allowMissingRunner = true,
+        )
+
+        assertEquals(
+            File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath,
+            validationCommand.arguments.single(),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            WtrCommandLineBuilder.build(options, projectDirectory.absolutePath)
         }
     }
 

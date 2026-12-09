@@ -103,6 +103,16 @@ class WtrMochaTestSelectorTest : BasePlatformTestCase() {
         assertNull(WtrMochaTestSelector.fromDeclaration(alias))
     }
 
+    fun testRejectsQualifiedMochaDeclarations() {
+        val file = myFixture.configureByText(
+            "qualified.test.js",
+            "mocha.describe('suite', () => { it('works', () => {}); });",
+        )
+        val declaration = calls(file).first { it.methodExpression?.text == "mocha.describe" }
+
+        assertNull(WtrMochaTestSelector.fromDeclaration(declaration))
+    }
+
     fun testStaticDeclarationInsideDynamicControlFlowIsSupportedForWholeFileRun() {
         val file = myFixture.configureByText(
             "loop.test.js",

@@ -15,8 +15,7 @@ class WtrOptions : RunConfigurationOptions() {
     private val nodeInterpreterProperty: StoredProperty<String?> = string("node").provideDelegate(this, "nodeInterpreter")
     private val nodeOptionsProperty: StoredProperty<String?> = string("").provideDelegate(this, "nodeOptions")
     private val workingDirectoryProperty: StoredProperty<String?> = string("").provideDelegate(this, "workingDirectory")
-    private val runnerScriptProperty: StoredProperty<String?> =
-        string(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).provideDelegate(this, "runnerScript")
+    private val runnerScriptProperty: StoredProperty<String?> = string("").provideDelegate(this, "runnerScript")
     private val configPathProperty: StoredProperty<String?> = string("").provideDelegate(this, "configPath")
     private val filesProperty: StoredProperty<String?> = string("").provideDelegate(this, "files")
     private val mochaTestFileProperty: StoredProperty<String?> = string("").provideDelegate(this, "mochaTestFile")
@@ -43,7 +42,7 @@ class WtrOptions : RunConfigurationOptions() {
         set(value) = workingDirectoryProperty.setValue(this, value)
 
     var runnerScript: String
-        get() = runnerScriptProperty.getValue(this) ?: WtrCommandLineBuilder.DEFAULT_RUNNER_PATH
+        get() = runnerScriptProperty.getValue(this).orEmpty()
         set(value) = runnerScriptProperty.setValue(this, value)
 
     var configPath: String

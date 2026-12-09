@@ -4,9 +4,9 @@ Run [Web Test Runner (WTR)](https://modern-web.dev/docs/test-runner/overview/) f
 
 ## Get started
 
-Install `@web/test-runner` and the browser launcher your project uses in the project. In the IDE, create a **Web Test Runner** run configuration and set its working directory. The default WTR entry script is `node_modules/@web/test-runner/dist/bin.js`; leave **WTR config** empty to use WTR's normal config discovery.
+Install `@web/test-runner` and the browser launcher your project uses in the project. In the IDE, create a **Web Test Runner** run configuration and set its working directory. The editable **WTR entry script** dropdown discovers installed entry scripts when the configuration opens, when the working directory changes, and when you open the dropdown. It preselects the installation closest to the working directory, including hoisted ancestor `node_modules`; use **Refresh** to rescan or type a custom path. If no installation is found, the field stays blank and the run reports the missing entry script when started. Leave **WTR config** empty to use WTR's normal config discovery.
 
-Configure the IDE-managed Node interpreter, `NODE_OPTIONS`, optional config and entry-script paths, test files or globs, group, browser, and additional arguments. Browser choices are WTR config, Puppeteer, or Playwright Chromium, Firefox, and WebKit. The WTR run-configuration template supplies defaults for new configurations; it does not update configurations already created. Share project-specific configurations as project files, and keep machine-specific paths and credentials local.
+Configure the IDE-managed Node interpreter, `NODE_OPTIONS`, optional config path, test files or globs, group, browser, and additional arguments. Open the **Test group** dropdown to load and refresh groups from the selected WTR config. This evaluates its JavaScript in the background only for trusted projects; manually entered group names are retained when loading fails or the config cannot be read. Browser choices are WTR config, Puppeteer, or Playwright Chromium, Firefox, and WebKit. The WTR run-configuration template supplies defaults for new configurations; it does not update configurations already created. Share project-specific configurations as project files, and keep machine-specific paths and credentials local.
 
 Keep plugins, middleware, custom launchers, reporters, framework setup, and advanced coverage settings in `web-test-runner.config.*`. The IDE applies per-run overrides through a temporary configuration and does not rewrite the project config. When a dedicated field is set, do not repeat the same option in additional arguments.
 
@@ -18,7 +18,7 @@ Run results appear in the IDE test tree with nested suites, passed/failed/skippe
 
 The IDE's **Rerun Failed Tests** action reruns the files containing failures. WTR has no framework-independent individual-test filter, so every test in each selected file runs. It refuses selections it cannot safely narrow, including unresolved failures and incompatible group or `rootDir` settings.
 
-Editor gutter actions can start WTR from `describe()` or `it()`. They reuse one run configuration per file and run the whole file. Gutter debugging is not supported.
+Editor gutter actions can start WTR from `describe()` or `it()`. They reuse one run configuration per file, and run the whole file.
 
 **Update snapshots (`--update-snapshots`)** is off by default. When enabled for a normal run, failed-file rerun, or gutter run, it can update snapshots for passing tests in the same file too.
 
@@ -28,9 +28,11 @@ The **Watch** checkbox is off by default and explicitly disables watch even if t
 
 ### Debug
 
-Use the run configuration's **Debug** action to start a normal WTR test session in the IDE's JavaScript debugger. Test results continue through WTR's regular reporter. The IDE launches external browser sessions and closes them automatically. Multi-file sessions start sequentially, and Debug temporarily disables Watch without changing the saved setting. The plugin raises WTR test-start and test-finish timers to `2147483647` ms; browser startup is bounded, and framework-specific timeouts can still expire while paused.
+Use the run configuration's **Debug** action to start a normal WTR test session in the IDE's JavaScript debugger. Test results continue through WTR's regular reporter. The IDE launches external browser sessions. Multi-file sessions start sequentially, and Debug temporarily disables Watch without changing the saved setting.
 
 **Emulate Chrome focus during Debug** is an optional setting for focus-dependent tests, such as when awaiting `blur` events.
+
+When a WTR session ends, the plugin requests closure of its owned Chrome browser, stops the matching IDE JavaScript Debug session, and removes that session's IDE Debug tab. This does not close the main WTR Run tab, and browser or Debug tabs may still remain open; stop the WTR run to close them. Automatic browser and Debug-tab closure has not been verified in a live IDE session. WTR's `--debug` option only enables diagnostic logging; it is not IDE breakpoint debugging.
 
 ### Coverage
 

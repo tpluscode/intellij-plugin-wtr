@@ -1,9 +1,19 @@
 package com.github.tpluscode.wtr
 
+import com.intellij.openapi.application.impl.LaterInvocator
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.ui.UIUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.jdom.Element
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.event.PopupMenuEvent
 
 class WtrConfigurationTemplateTest : BasePlatformTestCase() {
     fun testTemplateSeedsReusableDefaults() {
@@ -13,7 +23,7 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         assertEquals("node", configuration.options.nodeInterpreter)
         assertEquals("", configuration.options.nodeOptions)
         assertEquals("", configuration.options.workingDirectory)
-        assertEquals(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH, configuration.options.runnerScript)
+        assertEquals("", configuration.options.runnerScript)
         assertEquals("", configuration.options.configPath)
         assertEquals("", configuration.options.files)
         assertEquals("", configuration.options.group)
@@ -68,4 +78,287 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         options.watchMode = WtrWatchMode.INHERIT.name
         assertEquals(false, options.watchEnabled)
     }
+
+    fun testRunnerScriptSelectorKeepsCustomValuesAndPersistsSelectedInstallations() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        configuration.options.runnerScript = "tools/custom-wtr.js"
+        val editor = WtrSettingsEditor(myFixture.project)
+        editor.resetFrom(configuration)
+        val rootRunner = Path.of("/project/node_modules/@web/test-runner/dist/bin.js")
+        val packageRunner = Path.of("/project/packages/app/node_modules/@web/test-runner/dist/bin.js")
+
+        assertTrue(editor.runnerScriptSelector.isEditable)
+        editor.setRunnerScriptChoices(listOf(packageRunner, rootRunner), "tools/custom-wtr.js")
+        assertEquals("tools/custom-wtr.js", editor.runnerScriptSelector.editor.item)
+        editor.applyTo(configuration)
+        assertEquals("tools/custom-wtr.js", configuration.options.runnerScript)
+
+        editor.runnerScriptSelector.selectedItem = packageRunner.toString()
+        editor.applyTo(configuration)
+
+        assertEquals(packageRunner.toString(), configuration.options.runnerScript)
+    }
+
+    fun testRunnerScriptSelectorDoesNotExposeAutoDetectAndLeavesMissingRunnerBlank() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        configuration.options.runnerScript = WtrCommandLineBuilder.DEFAULT_RUNNER_PATH
+        val editor = WtrSettingsEditor(myFixture.project)
+        val projectRoot = Files.createTempDirectory("wtr-empty-runner-project-")
+        editor.projectBasePathResolver = { projectRoot }
+        editor.runnerDiscovery = { _, _ -> emptyList() }
+
+        editor.resetFrom(configuration)
+        PlatformTestUtil.waitWithEventsDispatching("Missing WTR runner did not leave the selector blank", {
+            editor.runnerScriptSelector.itemCount == 0 && editor.runnerScriptSelector.editor.item == ""
+        }, 5)
+        assertEquals("", editor.runnerScriptSelector.editor.item)
+        assertFalse((0 until editor.runnerScriptSelector.itemCount).map(editor.runnerScriptSelector::getItemAt)
+            .contains("Auto-detect"))
+        editor.applyTo(configuration)
+
+        assertEquals("", configuration.options.runnerScript)
+    }
+
+    fun testRunnerScriptSelectorPreselectsFirstDiscoveredCandidate() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val closestRunner = Path.of("/project/packages/app/node_modules/@web/test-runner/dist/bin.js")
+        val rootRunner = Path.of("/project/node_modules/@web/test-runner/dist/bin.js")
+        editor.projectBasePathResolver = { Path.of("/project") }
+
+        editor.resetFrom(configuration)
+        editor.setRunnerScriptChoices(listOf(closestRunner, rootRunner), "")
+
+        assertEquals("packages/app/node_modules/@web/test-runner/dist/bin.js", editor.runnerScriptSelector.editor.item)
+        assertFalse((0 until editor.runnerScriptSelector.itemCount).map(editor.runnerScriptSelector::getItemAt)
+            .contains("Auto-detect"))
+        editor.applyTo(configuration)
+        assertEquals(closestRunner.toString(), configuration.options.runnerScript)
+    }
+
+    fun testRootRunnerSelectionKeepsAbsolutePathWhenDisplayMatchesLegacyDefault() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val root = Path.of("/project")
+        val runner = root.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH)
+        editor.projectBasePathResolver = { root }
+
+        editor.resetFrom(configuration)
+        editor.setRunnerScriptChoices(listOf(runner), "")
+
+        assertEquals(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH, editor.runnerScriptSelector.editor.item)
+        editor.applyTo(configuration)
+        assertEquals(runner.toString(), configuration.options.runnerScript)
+    }
+
+    fun testSavedAbsoluteRunnerDisplaysRelativeAndPersistsUnchanged() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val root = Path.of("/project")
+        val runner = root.resolve("packages/app/node_modules/@web/test-runner/dist/bin.js")
+        configuration.options.runnerScript = runner.toString()
+        editor.projectBasePathResolver = { root }
+
+        editor.resetFrom(configuration)
+
+        assertEquals("packages/app/node_modules/@web/test-runner/dist/bin.js", editor.runnerScriptSelector.editor.item)
+        editor.applyTo(configuration)
+        assertEquals(runner.toString(), configuration.options.runnerScript)
+    }
+
+    fun testRunnerScriptDropdownKeepsExternalPathsAbsolute() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val projectRunner = Path.of("/project/node_modules/@web/test-runner/dist/bin.js")
+        val externalRunner = Path.of("/other-project/node_modules/@web/test-runner/dist/bin.js")
+        editor.projectBasePathResolver = { Path.of("/project") }
+
+        editor.resetFrom(configuration)
+        editor.setRunnerScriptChoices(listOf(projectRunner, externalRunner), externalRunner.toString())
+
+        assertEquals(externalRunner.toString(), editor.runnerScriptSelector.editor.item)
+        editor.applyTo(configuration)
+        assertEquals(externalRunner.toString(), configuration.options.runnerScript)
+    }
+
+    fun testRunnerScriptDropdownDiscoversAndSelectsClosestInstallation() {
+        val projectRoot = Files.createTempDirectory("wtr-runner-dropdown-project-")
+        val workingDirectory = projectRoot.resolve("packages/app").apply { Files.createDirectories(this) }
+        val closestRunner = workingDirectory.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val rootRunner = projectRoot.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        projectRoot.resolve("packages/docs/${WtrCommandLineBuilder.DEFAULT_RUNNER_PATH}").toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        configuration.options.workingDirectory = "packages/app"
+        val editor = WtrSettingsEditor(myFixture.project)
+        editor.projectBasePathResolver = { projectRoot }
+
+        editor.resetFrom(configuration)
+
+        PlatformTestUtil.waitWithEventsDispatching("WTR entry scripts were not discovered", {
+            (0 until editor.runnerScriptSelector.itemCount).any {
+                editor.runnerScriptSelector.getItemAt(it) == "packages/app/node_modules/@web/test-runner/dist/bin.js"
+            }
+        }, 5)
+        assertEquals("packages/app/node_modules/@web/test-runner/dist/bin.js", editor.runnerScriptSelector.editor.item)
+        assertEquals(
+            listOf(
+                "packages/app/node_modules/@web/test-runner/dist/bin.js",
+                WtrCommandLineBuilder.DEFAULT_RUNNER_PATH,
+                "packages/docs/node_modules/@web/test-runner/dist/bin.js",
+            ),
+            (0 until editor.runnerScriptSelector.itemCount).map(editor.runnerScriptSelector::getItemAt),
+        )
+        editor.applyTo(configuration)
+        assertEquals(closestRunner.absolutePath, configuration.options.runnerScript)
+    }
+
+    fun testRunnerScriptDropdownDiscoversWhileConfigurationDialogIsModal() {
+        val projectRoot = Files.createTempDirectory("wtr-modal-runner-dropdown-project-")
+        val runner = projectRoot.resolve(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).toFile().apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        editor.projectBasePathResolver = { projectRoot }
+        val modalEntity = Any()
+
+        LaterInvocator.enterModal(modalEntity)
+        try {
+            editor.resetFrom(configuration)
+
+            PlatformTestUtil.waitWithEventsDispatching("WTR entry script was not discovered in a modal dialog", {
+                editor.runnerScriptSelector.editor.item == WtrCommandLineBuilder.DEFAULT_RUNNER_PATH
+            }, 3)
+        } finally {
+            LaterInvocator.leaveModal(modalEntity)
+        }
+
+        assertEquals(WtrCommandLineBuilder.DEFAULT_RUNNER_PATH, editor.runnerScriptSelector.editor.item)
+    }
+
+    fun testMissingRunnerDoesNotBlockConfigurationValidation() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        configuration.options.workingDirectory = Files.createTempDirectory("wtr-missing-runner-validation-").toString()
+
+        configuration.checkConfiguration()
+    }
+
+    fun testOpeningGroupDropdownLoadsChoicesAndPreservesManualValue() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val loadFinished = CountDownLatch(1)
+        val projectRoot = Files.createTempDirectory("wtr-group-dropdown-project-")
+        editor.isProjectTrusted = { true }
+        editor.projectBasePathResolver = { projectRoot }
+        editor.nodeExecutableResolver = { "node" }
+        editor.groupLoader = { _, _, _, _, _ ->
+            loadFinished.countDown()
+            listOf("unit", "browser")
+        }
+        editor.resetFrom(configuration)
+        editor.groupSelector.editor.item = "custom-group"
+        assertEquals("Config evaluation should wait until the dropdown is opened.", 1L, loadFinished.count)
+
+        val modalEntity = Any()
+        LaterInvocator.enterModal(modalEntity)
+        try {
+            openGroupDropdown(editor)
+
+            assertTrue("Group loading should start when the dropdown opens.", loadFinished.await(5, TimeUnit.SECONDS))
+            PlatformTestUtil.waitWithEventsDispatching("WTR groups were not added to the dropdown", {
+                groupChoices(editor).contains("browser")
+            }, 5)
+        } finally {
+            LaterInvocator.leaveModal(modalEntity)
+        }
+        assertEquals("custom-group", editor.groupSelector.editor.item)
+        assertTrue(groupChoices(editor).contains("custom-group"))
+    }
+
+    fun testOpeningGroupDropdownDoesNotEvaluateConfigInUntrustedProject() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val loadCount = AtomicInteger()
+        editor.isProjectTrusted = { false }
+        editor.groupLoader = { _, _, _, _, _ ->
+            loadCount.incrementAndGet()
+            listOf("should-not-load")
+        }
+        editor.resetFrom(configuration)
+
+        openGroupDropdown(editor)
+
+        assertEquals(0, loadCount.get())
+        assertTrue(editor.groupSelector.toolTipText.orEmpty().contains("untrusted projects"))
+    }
+
+    fun testOutdatedGroupLoadCannotReplaceNewerChoices() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val loadCount = AtomicInteger()
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val firstFinished = CountDownLatch(1)
+        val projectRoot = Files.createTempDirectory("wtr-stale-group-project-")
+        editor.isProjectTrusted = { true }
+        editor.projectBasePathResolver = { projectRoot }
+        editor.nodeExecutableResolver = { "node" }
+        editor.groupLoader = { _, _, _, _, _ ->
+            if (loadCount.incrementAndGet() == 1) {
+                firstStarted.countDown()
+                try {
+                    check(releaseFirst.await(5, TimeUnit.SECONDS))
+                } finally {
+                    firstFinished.countDown()
+                }
+                listOf("stale-group")
+            } else {
+                listOf("fresh-group")
+            }
+        }
+        editor.resetFrom(configuration)
+
+        openGroupDropdown(editor)
+        assertTrue("The first group load did not start.", firstStarted.await(5, TimeUnit.SECONDS))
+        openGroupDropdown(editor)
+        PlatformTestUtil.waitWithEventsDispatching("The newer WTR group choices were not loaded", {
+            groupChoices(editor).contains("fresh-group")
+        }, 5)
+
+        releaseFirst.countDown()
+        assertTrue("The stale group load did not finish.", firstFinished.await(5, TimeUnit.SECONDS))
+        UIUtil.dispatchAllInvocationEvents()
+        assertTrue(groupChoices(editor).contains("fresh-group"))
+        assertFalse(groupChoices(editor).contains("stale-group"))
+    }
+
+    private fun openGroupDropdown(editor: WtrSettingsEditor) {
+        val event = PopupMenuEvent(editor.groupSelector)
+        editor.groupSelector.popupMenuListeners.forEach { it.popupMenuWillBecomeVisible(event) }
+    }
+
+    private fun groupChoices(editor: WtrSettingsEditor): List<String> =
+        (0 until editor.groupSelector.itemCount).map(editor.groupSelector::getItemAt)
 }
