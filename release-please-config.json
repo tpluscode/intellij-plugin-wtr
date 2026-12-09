@@ -3,7 +3,7 @@
     ".": {
       "release-type": "simple",
       "package-name": "intellij-plugin-wtr",
-      "initial-version": "1.0.0",
+      "initial-version": "0.0.0",
       "extra-files": [
         "gradle.properties"
       ],

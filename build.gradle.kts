@@ -1,4 +1,5 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.changelog.Changelog
 
 val platformType = providers.gradleProperty("platformType").orElse("WS")
 val platformVersion = providers.gradleProperty("platformVersion").orElse("2026.2.5.1")
@@ -7,6 +8,21 @@ plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.changelog")
     id("org.jetbrains.intellij.platform")
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        changeNotes = provider {
+            changelog.renderItem(
+                changelog
+                    .getOrNull(project.version.toString())
+                    ?.withHeader(false)
+                    ?.withEmptySections(false)
+                    ?: changelog.getUnreleased().withHeader(false).withEmptySections(false),
+                Changelog.OutputType.HTML
+            )
+        }
+    }
 }
 
 // Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
