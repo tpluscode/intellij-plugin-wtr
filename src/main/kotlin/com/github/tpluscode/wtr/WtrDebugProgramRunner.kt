@@ -11,8 +11,6 @@ import com.intellij.execution.ui.RunContentDescriptor
 import org.jetbrains.concurrency.Promise
 import org.jetbrains.concurrency.resolvedPromise
 
-internal const val WTR_DEBUG_EXECUTOR_ID = "Debug"
-
 class WtrDebugProgramRunner : AsyncProgramRunner<RunnerSettings>() {
     override fun getRunnerId(): String = RUNNER_ID
 

@@ -14,7 +14,7 @@
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
     <description><![CDATA[
         <h3>Web Test Runner for JetBrains IDEs</h3>
-        <p>Run <a href="https://modern-web.dev/docs/test-runner/overview/">Web Test Runner</a> tests from WebStorm or IntelliJ IDEA Ultimate.</p>
+        <p>Run <a href="https://modern-web.dev/docs/test-runner/overview/">Web Test Runner</a> tests from IntelliJ IDEA Community or Ultimate and WebStorm. Browser debugging and IDE coverage require the JavaScript plugins.</p>
         <ul>
             <li>Configure and run tests with native run configurations and IDE test results.</li>
             <li>Rerun failed test files, use watch mode, and debug browser tests with the IDE JavaScript debugger.</li>
@@ -25,24 +25,20 @@
     <!-- Product and plugin compatibility requirements.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
     <depends>com.intellij.modules.platform</depends>
-    <depends>JavaScript</depends>
-    <depends>JavaScriptDebugger</depends>
     <depends>intellij.testRunner.plugin</depends>
+    <depends optional="true" config-file="wtr-with-javascript.xml">JavaScript</depends>
+    <depends optional="true" config-file="wtr-with-javascript-debugger.xml">JavaScriptDebugger</depends>
 
+    <extensionPoints>
+        <extensionPoint name="optionalFeatures" interface="com.github.tpluscode.wtr.WtrOptionalFeatures"/>
+    </extensionPoints>
 
     <!-- Extensions defined by the plugin.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
     <extensions defaultExtensionNs="com.intellij">
         <configurationType implementation="com.github.tpluscode.wtr.WtrConfigurationType"/>
-        <programRunner implementation="com.github.tpluscode.wtr.WtrDebugProgramRunner"/>
-        <programRunner implementation="com.github.tpluscode.wtr.WtrCoverageProgramRunner"/>
-        <runConfigurationProducer implementation="com.github.tpluscode.wtr.WtrMochaRunConfigurationProducer"/>
         <notificationGroup id="Web Test Runner File Scope" displayType="BALLOON"/>
-        <notificationGroup id="Web Test Runner Debug" displayType="BALLOON"/>
-        <notificationGroup id="Web Test Runner Coverage" displayType="BALLOON"/>
         <notificationGroup id="Web Test Runner Groups" displayType="BALLOON"/>
-        <coverageEngine implementation="com.github.tpluscode.wtr.WtrCoverageEngine"/>
-        <coverageRunner implementation="com.github.tpluscode.wtr.WtrLcovCoverageRunner"/>
         <!-- If the plugin is published on JetBrains Marketplace, errors reported by users are available on the plugin page.
              See https://plugins.jetbrains.com/docs/marketplace/error-handler.html#developers-side for details. -->
         <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter"/>

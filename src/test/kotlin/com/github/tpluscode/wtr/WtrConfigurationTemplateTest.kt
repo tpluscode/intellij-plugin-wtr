@@ -34,6 +34,24 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         assertEquals("", configuration.options.additionalArguments)
     }
 
+    fun testNodeExecutableEditorUsesPathFallbackAndPreservesExplicitPath() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        configuration.options.nodeInterpreter = ""
+        val editor = WtrSettingsEditor(myFixture.project)
+
+        editor.resetFrom(configuration)
+        assertEquals("node", editor.nodeExecutableResolver())
+        editor.applyTo(configuration)
+        assertEquals("node", configuration.options.nodeInterpreter)
+
+        configuration.options.nodeInterpreter = "/custom/node/bin/node"
+        editor.resetFrom(configuration)
+        assertEquals("/custom/node/bin/node", editor.nodeExecutableResolver())
+        editor.applyTo(configuration)
+        assertEquals("/custom/node/bin/node", configuration.options.nodeInterpreter)
+    }
+
     fun testPersistsRunConfigurationOptions() {
         val factory = WtrConfigurationFactory(WtrConfigurationType())
         val configuration = factory.createTemplateConfiguration(myFixture.project) as WtrRunConfiguration

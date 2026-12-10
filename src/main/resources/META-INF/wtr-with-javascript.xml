@@ -1,0 +1,13 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <runConfigurationProducer implementation="com.github.tpluscode.wtr.WtrMochaRunConfigurationProducer"/>
+        <programRunner implementation="com.github.tpluscode.wtr.WtrCoverageProgramRunner"/>
+        <coverageEngine implementation="com.github.tpluscode.wtr.WtrCoverageEngine"/>
+        <coverageRunner implementation="com.github.tpluscode.wtr.WtrLcovCoverageRunner"/>
+        <notificationGroup id="Web Test Runner Coverage" displayType="BALLOON"/>
+    </extensions>
+    <extensions defaultExtensionNs="pl.t-code.pl.intellij-plugin-wtr">
+        <optionalFeatures implementation="com.github.tpluscode.wtr.WtrJavaScriptIntegration"/>
+        <optionalFeatures implementation="com.github.tpluscode.wtr.WtrCoverageFeatures"/>
+    </extensions>
+</idea-plugin>

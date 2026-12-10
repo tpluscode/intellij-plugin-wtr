@@ -1,4 +1,5 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.changelog.Changelog
 
 val platformType = providers.gradleProperty("platformType").orElse("WS")
@@ -21,6 +22,13 @@ intellijPlatform {
                     ?: changelog.getUnreleased().withHeader(false).withEmptySections(false),
                 Changelog.OutputType.HTML
             )
+        }
+    }
+
+    pluginVerification {
+        ides {
+            create(IntelliJPlatformType.IntellijIdea, platformVersion.get())
+            create(IntelliJPlatformType.WebStorm, platformVersion.get())
         }
     }
 }

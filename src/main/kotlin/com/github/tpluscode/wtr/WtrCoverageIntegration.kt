@@ -4,6 +4,7 @@ import com.intellij.coverage.BaseCoverageSuite
 import com.intellij.coverage.CoverageAnnotator
 import com.intellij.coverage.CoverageDataManager
 import com.intellij.coverage.CoverageEngine
+import com.intellij.coverage.CoverageExecutor
 import com.intellij.coverage.CoverageFileProvider
 import com.intellij.coverage.CoverageLoadErrorReporter
 import com.intellij.coverage.CoverageLoadingResult
@@ -161,4 +162,11 @@ internal object WtrCoverageIntegration {
             }
         }
     }
+}
+
+class WtrCoverageFeatures : WtrOptionalFeatures {
+    override fun isCoverageExecutor(executorId: String): Boolean = executorId == CoverageExecutor.EXECUTOR_ID
+
+    override fun importCoverageReport(project: Project, reportPath: Path, sourceRoot: Path, expected: Boolean) =
+        WtrCoverageIntegration.importReport(project, reportPath, sourceRoot, expected)
 }

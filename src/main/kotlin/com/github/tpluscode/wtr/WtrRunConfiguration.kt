@@ -4,7 +4,6 @@ import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.ExecutionResult
 import com.intellij.execution.Executor
-import com.intellij.coverage.CoverageExecutor
 import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
@@ -57,7 +56,8 @@ class WtrRunConfiguration(
             override fun startProcess(): ProcessHandler {
                 var bridge: WtrReporterConfigBridge? = null
                 try {
-                    val debugMode = environment.executor.id == WTR_DEBUG_EXECUTOR_ID
+                    val debugMode = environment.executor.id == WTR_DEBUG_EXECUTOR_ID &&
+                        WtrOptionalFeatures.EP_NAME.extensionList.any(WtrOptionalFeatures::supportsBrowserDebug)
                     val ideCoverageEnabled = wtrCoverageEnabled(environment.executor.id)
                     val filesOverride = failedTestFileOverride ?: options.mochaTestFile
                         .takeIf(String::isNotBlank)
@@ -103,12 +103,14 @@ class WtrRunConfiguration(
                         processHandler.addProcessListener(object : ProcessListener {
                             override fun processTerminated(event: ProcessEvent) {
                                 bridgeToClose.coverageReportPath?.let { reportPath ->
-                                    WtrCoverageIntegration.importReport(
-                                        project,
-                                        reportPath,
-                                        baseCommand.workingDirectory,
-                                        bridgeToClose.coverageExpected,
-                                    )
+                                    WtrOptionalFeatures.EP_NAME.extensionList.forEach {
+                                        it.importCoverageReport(
+                                            project,
+                                            reportPath,
+                                            baseCommand.workingDirectory,
+                                            bridgeToClose.coverageExpected,
+                                        )
+                                    }
                                 }
                                 bridgeToClose.close()
                                 reporterBridge = null
@@ -117,10 +119,13 @@ class WtrRunConfiguration(
                         val fileRunPath = options.mochaTestFile.takeIf(String::isNotBlank)?.let { path ->
                             Path.of(path).let { if (it.isAbsolute) it else command.workingDirectory.resolve(it) }
                         }
-                        val isTopLevelDescribeRun = fileRunPath != null && WtrMochaTestSelector.isTopLevelDescribeInFile(
-                            environment.dataContext?.let { CommonDataKeys.PSI_ELEMENT.getData(it) },
-                            fileRunPath,
-                        )
+                        val isTopLevelDescribeRun = fileRunPath != null &&
+                            WtrOptionalFeatures.EP_NAME.extensionList.any {
+                                it.isTopLevelDescribeInFile(
+                                    environment.dataContext?.let { dataContext -> CommonDataKeys.PSI_ELEMENT.getData(dataContext) },
+                                    fileRunPath,
+                                )
+                            }
                         if (failedTestFileOverride == null && fileRunPath != null && !isTopLevelDescribeRun) {
                             WtrRerunScopeNotification.showFileRun(project, options.updateSnapshots)
                         }
@@ -144,15 +149,19 @@ class WtrRunConfiguration(
                         ?: throw ExecutionException("Unable to create the Web Test Runner test console.")
                     if (consoleMode == WtrConsoleMode.DEBUG_TEST_TREE) {
                         val bridge = checkNotNull(reporterBridge)
-                        WtrIdeBrowserDebugSession(
-                            project,
-                            processHandler,
-                            checkNotNull(bridge.ideBrowserLauncherToken),
-                            checkNotNull(bridge.ideBrowserLauncherReadyDirectory),
-                            checkNotNull(bridge.ideBrowserLauncherSourceRootFile),
-                            debugSourceFiles,
-                            options.emulateBrowserFocus,
-                        )
+                        WtrOptionalFeatures.EP_NAME.extensionList
+                            .filter(WtrOptionalFeatures::supportsBrowserDebug)
+                            .forEach {
+                                it.startBrowserDebugSession(
+                                    project,
+                                    processHandler,
+                                    checkNotNull(bridge.ideBrowserLauncherToken),
+                                    checkNotNull(bridge.ideBrowserLauncherReadyDirectory),
+                                    checkNotNull(bridge.ideBrowserLauncherSourceRootFile),
+                                    debugSourceFiles,
+                                    options.emulateBrowserFocus,
+                                )
+                            }
                     }
                     val result = DefaultExecutionResult(
                         console,
@@ -216,7 +225,7 @@ class WtrRunConfiguration(
     }
 
     private fun resolveNodeExecutable(): String {
-        return WtrNodeInterpreterReference.resolveLocalExecutable(project, options.nodeInterpreter)
+        return WtrNodeInterpreterReference.resolveLocalExecutable(options.nodeInterpreter)
     }
 }
 
@@ -229,6 +238,9 @@ internal enum class WtrConsoleMode {
 }
 
 internal fun wtrConsoleMode(executorId: String): WtrConsoleMode =
-    if (executorId == WTR_DEBUG_EXECUTOR_ID) WtrConsoleMode.DEBUG_TEST_TREE else WtrConsoleMode.RUN_TEST_TREE
+    if (executorId == WTR_DEBUG_EXECUTOR_ID &&
+        WtrOptionalFeatures.EP_NAME.extensionList.any(WtrOptionalFeatures::supportsBrowserDebug)
+    ) WtrConsoleMode.DEBUG_TEST_TREE else WtrConsoleMode.RUN_TEST_TREE
 
-internal fun wtrCoverageEnabled(executorId: String): Boolean = executorId == CoverageExecutor.EXECUTOR_ID
+internal fun wtrCoverageEnabled(executorId: String): Boolean =
+    WtrOptionalFeatures.EP_NAME.extensionList.any { it.isCoverageExecutor(executorId) }

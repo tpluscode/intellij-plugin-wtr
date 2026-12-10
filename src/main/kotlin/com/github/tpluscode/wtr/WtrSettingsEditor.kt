@@ -1,7 +1,6 @@
 package com.github.tpluscode.wtr
 
 import com.intellij.ide.trustedProjects.TrustedProjects
-import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterField
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -31,7 +30,7 @@ import javax.swing.event.PopupMenuEvent
 import javax.swing.event.PopupMenuListener
 
 class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunConfiguration>() {
-    private val nodeInterpreter = NodeJsInterpreterField(project, true)
+    private val nodeExecutable = JTextField()
     private val nodeOptions = JTextField()
     private val workingDirectory = TextFieldWithBrowseButton()
     internal val runnerScriptSelector = ComboBox<String>()
@@ -59,10 +58,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     internal var projectBasePathResolver: () -> Path? = { project.basePath?.let(Path::of) }
     internal var runnerDiscovery: (Path, Path) -> List<Path> = WtrRunnerDiscovery::discover
     internal var nodeExecutableResolver: () -> String = {
-        WtrNodeInterpreterReference.resolveLocalExecutable(
-            project,
-            WtrNodeInterpreterReference.toStoredValue(nodeInterpreter.interpreterRef),
-        )
+        WtrNodeInterpreterReference.resolveLocalExecutable(nodeExecutable.text)
     }
     internal var groupLoader: (String, Path, Path?, String, Path?) -> List<String> = WtrGroupLoader::load
 
@@ -119,7 +115,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         editorDisposed = false
         groupDiscoveryRequest++
         val options = configuration.options
-        nodeInterpreter.setInterpreterRef(WtrNodeInterpreterReference.create(options.nodeInterpreter))
+        nodeExecutable.text = options.nodeInterpreter
         nodeOptions.text = options.nodeOptions
         resettingWorkingDirectory = true
         try {
@@ -146,7 +142,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
 
     override fun applyEditorTo(configuration: WtrRunConfiguration) {
         val options = configuration.options
-        options.nodeInterpreter = WtrNodeInterpreterReference.toStoredValue(nodeInterpreter.interpreterRef)
+        options.nodeInterpreter = nodeExecutable.text
         options.nodeOptions = nodeOptions.text
         options.workingDirectory = workingDirectory.text
         options.runnerScript = runnerScriptValue()
@@ -161,7 +157,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     }
 
     override fun createEditor(): JComponent = FormBuilder.createFormBuilder()
-        .addLabeledComponent(NodeJsInterpreterField.getLabelTextForComponent(), nodeInterpreter)
+        .addLabeledComponent("Node.js executable:", nodeExecutable)
         .addLabeledComponent("NODE_OPTIONS:", nodeOptions)
         .addLabeledComponent("Working directory:", workingDirectory)
         .addLabeledComponent("WTR entry script:", runnerScriptPanel)
@@ -171,7 +167,11 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         .addLabeledComponent("Browser:", browserSelection)
         .addComponent(watch)
         .addComponent(updateSnapshots)
-        .addComponent(emulateBrowserFocus)
+        .apply {
+            if (WtrOptionalFeatures.EP_NAME.extensionList.any(WtrOptionalFeatures::supportsBrowserDebug)) {
+                addComponent(emulateBrowserFocus)
+            }
+        }
         .addLabeledComponent("Additional arguments:", additionalArguments)
         .panel
 
@@ -245,7 +245,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     private fun groupDiscoveryState(): List<String> = listOf(
         workingDirectory.text.trim(),
         configPath.text.trim(),
-        WtrNodeInterpreterReference.toStoredValue(nodeInterpreter.interpreterRef),
+        nodeExecutable.text,
         nodeOptions.text,
         runnerScriptValue(),
     )

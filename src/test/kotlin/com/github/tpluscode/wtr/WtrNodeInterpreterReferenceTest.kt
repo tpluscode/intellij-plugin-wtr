@@ -5,18 +5,13 @@ import org.junit.Test
 
 class WtrNodeInterpreterReferenceTest {
     @Test
-    fun `preserves legacy textual interpreter values`() {
-        val legacyInterpreter = "/opt/node/bin/node"
-
-        val storedValue = WtrNodeInterpreterReference.toStoredValue(WtrNodeInterpreterReference.create(legacyInterpreter))
-
-        assertEquals(legacyInterpreter, storedValue)
+    fun `preserves explicit executable paths`() {
+        assertEquals("/opt/node/bin/node", WtrNodeInterpreterReference.resolveLocalExecutable("/opt/node/bin/node"))
     }
 
     @Test
-    fun `stores project interpreter as an empty reference`() {
-        val projectInterpreter = WtrNodeInterpreterReference.create("")
-
-        assertEquals("", WtrNodeInterpreterReference.toStoredValue(projectInterpreter))
+    fun `uses node from path when no executable is configured`() {
+        assertEquals("node", WtrNodeInterpreterReference.resolveLocalExecutable(""))
+        assertEquals("node", WtrNodeInterpreterReference.resolveLocalExecutable("  "))
     }
 }

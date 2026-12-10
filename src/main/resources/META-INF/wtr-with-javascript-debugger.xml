@@ -1,0 +1,9 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <programRunner implementation="com.github.tpluscode.wtr.WtrDebugProgramRunner"/>
+        <notificationGroup id="Web Test Runner Debug" displayType="BALLOON"/>
+    </extensions>
+    <extensions defaultExtensionNs="pl.t-code.pl.intellij-plugin-wtr">
+        <optionalFeatures implementation="com.github.tpluscode.wtr.WtrDebugIntegration"/>
+    </extensions>
+</idea-plugin>
