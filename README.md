@@ -6,7 +6,6 @@
 
 <p align="center">
   <a href="https://plugins.jetbrains.com/plugin/37236-web-test-runner-wtr-"><img src="https://img.shields.io/jetbrains/plugin/v/37236-web-test-runner-wtr.svg?label=JetBrains%20Marketplace" alt="JetBrains Marketplace version"></a>
-  <a href="https://plugins.jetbrains.com/plugin/37236-web-test-runner-wtr-">View on JetBrains Marketplace</a>
 </p>
 
 Run [Web Test Runner (WTR)](https://modern-web.dev/docs/test-runner/overview/) tests from IntelliJ IDEA (Community or Ultimate) or WebStorm. Configure and run tests in the IDE, inspect results in its test tree, and use watch mode. With the relevant JavaScript plugins installed, you can also debug browser tests and view coverage in the editor.
