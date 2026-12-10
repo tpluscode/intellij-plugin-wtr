@@ -2,6 +2,18 @@
 
 # Intellij-plugin-wtr Changelog
 
+## [1.1.0](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.0.0...intellij-plugin-wtr-v1.1.0) (2026-12-10)
+
+
+### Features
+
+* support optional JavaScript integrations (adds IJ Community support) ([7b358ad](https://github.com/tpluscode/intellij-plugin-wtr/commit/7b358ad692e31c4098ed1e3b82d87816f02c6595))
+
+
+### Documentation
+
+* expand WTR plugin README ([5e1782b](https://github.com/tpluscode/intellij-plugin-wtr/commit/5e1782bb74d287fe7f3d3e73a0a48eda8c18690b))
+
 ## 1.0.0 (2026-12-10)
 
 
