@@ -2,4 +2,22 @@
 
 # Intellij-plugin-wtr Changelog
 
+## 1.0.0 (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* Web Test Runner run configuration
+
+### Features
+
+* debugging Web Test Runner in Chrome ([4056d7f](https://github.com/tpluscode/intellij-plugin-wtr/commit/4056d7fc02577b7a6e225050a780c37b99ab7949))
+* discover WTR runners and test groups ([7dfbf08](https://github.com/tpluscode/intellij-plugin-wtr/commit/7dfbf08914f8ab9b75121801b5acce19be843f4b))
+* run tests from editor margin ([3f055fb](https://github.com/tpluscode/intellij-plugin-wtr/commit/3f055fbe18936d6afbfb2c79777321d0c8a82dba))
+* support rerunning failed Web Test Runner tests ([b79e6cf](https://github.com/tpluscode/intellij-plugin-wtr/commit/b79e6cfe3e35a2bac90ecf7d3669572e7b5e9ebf))
+* support Web Test Runner code coverage ([e4089e6](https://github.com/tpluscode/intellij-plugin-wtr/commit/e4089e60387ab65d2ac108d91ffbe5865e016c27))
+* watch mode ([a0904bc](https://github.com/tpluscode/intellij-plugin-wtr/commit/a0904bcc83247b763068ec9c3110849b4cd27730))
+* Web Test Runner run configuration ([d32a3d8](https://github.com/tpluscode/intellij-plugin-wtr/commit/d32a3d87135c8515d54523cf6b95c5579eda3272))
+* Web Test Runner test tree integration ([63f034e](https://github.com/tpluscode/intellij-plugin-wtr/commit/63f034ee66b5a0fbdd3440c49096f9e0e05446ca))
+
 ## [Unreleased]
