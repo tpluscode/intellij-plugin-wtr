@@ -5,7 +5,7 @@
 
     <!-- Public plugin name should be written in Title Case.
      Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-name -->
-    <name>Web Test Runner</name>
+    <name>Web Test Runner (wtr)</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
     <vendor email="tomasz@pluskiewicz.pl" url="https://github.com/tpluscode">Tomasz Pluskiewicz</vendor>
