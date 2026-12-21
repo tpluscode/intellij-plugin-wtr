@@ -16,6 +16,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.event.PopupMenuEvent
 
 class WtrConfigurationTemplateTest : BasePlatformTestCase() {
+    fun testConfigurationTypeUsesMarketplaceId() {
+        val type = WtrConfigurationType()
+
+        assertEquals("WebTestRunner", type.id)
+        assertEquals("WebTestRunner", type.configurationFactories.single().id)
+    }
+
     fun testTemplateSeedsReusableDefaults() {
         val configuration = WtrConfigurationFactory(WtrConfigurationType())
             .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration

@@ -36,6 +36,7 @@
     <!-- Extensions defined by the plugin.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
     <extensions defaultExtensionNs="com.intellij">
+        <dependencySupport kind="javascript" coordinate="npm:@web/test-runner" displayName="Web Test Runner"/>
         <configurationType implementation="com.github.tpluscode.wtr.WtrConfigurationType"/>
         <notificationGroup id="Web Test Runner File Scope" displayType="BALLOON"/>
         <notificationGroup id="Web Test Runner Groups" displayType="BALLOON"/>

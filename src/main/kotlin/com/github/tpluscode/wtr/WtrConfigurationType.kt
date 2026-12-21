@@ -2,21 +2,23 @@ package com.github.tpluscode.wtr
 
 import com.intellij.execution.configurations.ConfigurationFactory
 import com.intellij.execution.configurations.ConfigurationType
-import com.intellij.execution.configurations.ConfigurationTypeBase
 import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.configurations.RunConfigurationOptions
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.NotNullLazyValue
+import javax.swing.Icon
 
-class WtrConfigurationType : ConfigurationTypeBase(
-    ID,
-    "Web Test Runner",
-    "Run Web Test Runner tests",
-    NotNullLazyValue.createValue { WtrIcons.WTR },
-) {
-    init {
-        addFactory(WtrConfigurationFactory(this))
-    }
+class WtrConfigurationType : ConfigurationType {
+    private val factory = WtrConfigurationFactory(this)
+
+    override fun getDisplayName(): String = "Web Test Runner"
+
+    override fun getConfigurationTypeDescription(): String = "Run Web Test Runner tests"
+
+    override fun getIcon(): Icon = WtrIcons.WTR
+
+    override fun getId(): String = "WebTestRunner"
+
+    override fun getConfigurationFactories(): Array<ConfigurationFactory> = arrayOf(factory)
 
     companion object {
         const val ID = "WebTestRunner"
