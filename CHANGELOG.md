@@ -2,6 +2,13 @@
 
 # Intellij-plugin-wtr Changelog
 
+## [1.2.0](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.1.0...intellij-plugin-wtr-v1.2.0) (2026-12-21)
+
+
+### Features
+
+* Add plugin suggestion when WTR is detected in a project ([bfde801](https://github.com/tpluscode/intellij-plugin-wtr/commit/bfde801512f58e6e004f2d297fe7268e56f30bd1))
+
 ## [1.1.0](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.0.0...intellij-plugin-wtr-v1.1.0) (2026-12-10)
 
 
