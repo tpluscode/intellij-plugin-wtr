@@ -2,6 +2,13 @@
 
 # Intellij-plugin-wtr Changelog
 
+## [1.2.1](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.2.0...intellij-plugin-wtr-v1.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* support file-scoped runs with inline WTR groups ([3663175](https://github.com/tpluscode/intellij-plugin-wtr/commit/3663175a892f5de6310a4080864590c14697de73))
+
 ## [1.2.0](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.1.0...intellij-plugin-wtr-v1.2.0) (2026-12-21)
 
 
