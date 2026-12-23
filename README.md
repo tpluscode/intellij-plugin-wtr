@@ -52,7 +52,7 @@ The WTR run-configuration template supplies defaults for new configurations; it 
 
 Results appear in the IDE test tree with nested suites, passed/failed/skipped tests, session errors, and browser/file labels. File roots are relative to the common ancestor of files in the run. Double-clicking a result navigates to its test declaration when it can be resolved, or to the file otherwise. Results are reported after a WTR run completes, not incrementally per file.
 
-The IDE's **Rerun Failed Tests** action reruns files containing failures. WTR has no framework-independent individual-test filter, so all tests in each selected file run. The plugin refuses selections it cannot safely narrow, including unresolved failures and incompatible group or `rootDir` settings.
+The IDE's **Rerun Failed Tests** action reruns files containing failures. WTR has no framework-independent individual-test filter, so all tests in each selected file run. For inline groups, the plugin narrows each matching group's files to the selected files and retains configured group settings. A configured default group is narrowed only when top-level `files` originally defined one. The plugin refuses unresolved selections, files that match no configured group, and incompatible `rootDir` settings.
 
 ![Web Test Runner editor gutter icon](src/main/resources/icons/wtr.png) Editor gutter actions can start WTR from `describe()` or `it()`. They reuse one run configuration per file and run the whole file. **Update snapshots (`--update-snapshots`)** is off by default; when enabled for a normal run, failed-file rerun, or gutter run, it can update snapshots for passing tests in the same file too.
 
@@ -74,7 +74,7 @@ When the JavaScript plugin is available, choose **Run with Coverage** to collect
 
 Automatic test-tree integration wraps a static object-exporting WTR config and preserves configured reporters. It cannot safely wrap a function-exporting config, a string/external group config, group-specific reporters, or a non-array `reporters` value. If wrapping is rejected, add the bundled [`reporter.cjs`](src/main/resources/reporter.cjs) to the WTR `reporters` array in your project config, keeping any reporters you already use. Multiple discovered config files require selecting one explicitly; use the dedicated config field rather than `--config` in additional arguments.
 
-File-scoped reruns and gutter runs can also be rejected when groups, a conflicting `rootDir`, or additional arguments prevent safe file selection. Browser selection and explicit browser-launcher arguments must not conflict. These checks fail closed instead of silently running a broader selection.
+File-scoped reruns and gutter runs support inline group configurations, but not external group-config globs or group-specific reporters. A conflicting `rootDir`, an unmatched selected file, or additional arguments that prevent safe file selection are rejected. Browser selection and explicit browser-launcher arguments must not conflict. These checks fail closed instead of silently running a broader selection.
 
 ## Development and releases
 

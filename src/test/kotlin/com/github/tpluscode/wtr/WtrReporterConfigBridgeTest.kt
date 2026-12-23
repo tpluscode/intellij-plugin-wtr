@@ -230,7 +230,7 @@ class WtrReporterConfigBridgeTest {
 
         try {
             val generatedConfig = Files.readString(bridge.configFile)
-            assertTrue(generatedConfig.contains("typeof config.groups === 'string'"))
+            assertTrue(generatedConfig.contains("!Array.isArray(config.groups)"))
             assertTrue(generatedConfig.contains("cannot safely wrap this WTR configuration"))
         } finally {
             bridge.close()
@@ -417,7 +417,7 @@ class WtrReporterConfigBridgeTest {
     }
 
     @Test
-    fun `failed test config pins selected files and rejects configured groups or a different root`() {
+    fun `failed test config pins selected files and keeps root safety checks`() {
         val workingDirectory = Files.createTempDirectory("wtr-config-test-")
         Files.writeString(workingDirectory.resolve("web-test-runner.config.mjs"), "export default { files: 'test/**/*.js' };")
 
@@ -430,12 +430,160 @@ class WtrReporterConfigBridgeTest {
         )
         val generatedConfig = Files.readString(bridge.configFile)
 
-        assertTrue(generatedConfig.contains("files: [\"test/failing.test.js\"]"))
+        assertTrue(generatedConfig.contains("const selectedFiles = [\"test/failing.test.js\"]"))
         assertTrue(generatedConfig.contains("updateSnapshots: false"))
-        assertTrue(generatedConfig.contains("config.groups !== undefined"))
-        assertTrue(generatedConfig.contains("path.resolve(config.rootDir)"))
+        assertTrue(generatedConfig.contains("scopedGroups"))
+        assertTrue(generatedConfig.contains("const effectiveRootDir"))
         bridge.close()
         deleteDirectory(workingDirectory)
+    }
+
+    @Test
+    fun `file-scoped config narrows matching groups and preserves configured default group`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val firstFile = "packages/a/test/one.test.js"
+        val secondFile = "packages/b/test/two.test.js"
+        val excludedFile = "packages/a/test/excluded.test.js"
+        listOf(firstFile, secondFile, excludedFile).forEach { file ->
+            val path = workingDirectory.resolve(file)
+            Files.createDirectories(path.parent)
+            Files.writeString(path, "")
+        }
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            """
+                export default {
+                  rootDir: '.',
+                  files: 'packages/a/test/**/*.test.js',
+                  groups: [
+                    { name: 'a', files: ['packages/a/test/**/*.test.js', '!packages/a/test/excluded.test.js'], browsers: ['a'], testRunnerHtml: 'a.html' },
+                    { name: 'b', files: 'packages/b/test/**/*.test.js', browsers: ['b'] },
+                    { name: 'overlapping', files: 'packages/*/test/**/*.test.js', testRunnerHtml: 'shared.html' },
+                    { name: 'unmatched', files: 'packages/c/test/**/*.test.js' },
+                  ],
+                  reporters: [],
+                };
+            """.trimIndent(),
+        )
+        installGlobbyForTest(workingDirectory)
+
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            listOf(firstFile, secondFile, excludedFile),
+            false,
+        )
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.rootDir, '.');
+                assert.deepEqual(config.files, ['packages/a/test/one.test.js', 'packages/a/test/excluded.test.js']);
+                assert.deepEqual(config.groups.map(group => group.name), ['a', 'b', 'overlapping']);
+                assert.deepEqual(config.groups[0].files, ['packages/a/test/one.test.js']);
+                assert.deepEqual(config.groups[0].browsers, ['a']);
+                assert.equal(config.groups[0].testRunnerHtml, 'a.html');
+                assert.deepEqual(config.groups[1].files, ['packages/b/test/two.test.js']);
+                assert.deepEqual(config.groups[2].files, [
+                  'packages/a/test/one.test.js',
+                  'packages/b/test/two.test.js',
+                  'packages/a/test/excluded.test.js',
+                ]);
+                assert.equal(config.groups[2].testRunnerHtml, 'shared.html');
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `file-scoped groups do not create a default group when config has no top-level files`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val selectedFile = "packages/a/test/one.test.js"
+        val path = workingDirectory.resolve(selectedFile)
+        Files.createDirectories(path.parent)
+        Files.writeString(path, "")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { groups: [{ name: 'a', files: 'packages/a/test/**/*.test.js' }], reporters: [] };",
+        )
+        installGlobbyForTest(workingDirectory)
+
+        val bridge = WtrReporterConfigBridge.create(workingDirectory, "", "", listOf(selectedFile), false)
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.files, undefined);
+                assert.deepEqual(config.groups.map(group => group.name), ['a']);
+                assert.deepEqual(config.groups[0].files, ['packages/a/test/one.test.js']);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `file-scoped group config rejects selections with no matching group`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val selectedFile = "packages/a/test/one.test.js"
+        val path = workingDirectory.resolve(selectedFile)
+        Files.createDirectories(path.parent)
+        Files.writeString(path, "")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { groups: [{ name: 'b', files: 'packages/b/test/**/*.test.js' }], reporters: [] };",
+        )
+        installGlobbyForTest(workingDirectory)
+
+        val bridge = WtrReporterConfigBridge.create(workingDirectory, "", "", listOf(selectedFile), false)
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                await assert.rejects(
+                  import(process.env.WTR_GENERATED_CONFIG_URL),
+                  /The file-scoped WTR run cannot safely narrow this configuration/,
+                );
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `file-scoped groups reject a root directory outside the run working directory`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val selectedFile = "packages/a/test/one.test.js"
+        val path = workingDirectory.resolve(selectedFile)
+        Files.createDirectories(path.parent)
+        Files.writeString(path, "")
+        Files.writeString(
+            workingDirectory.resolve("web-test-runner.config.mjs"),
+            "export default { rootDir: '..', groups: [{ name: 'a', files: 'packages/a/test/**/*.test.js' }], reporters: [] };",
+        )
+        installGlobbyForTest(workingDirectory)
+
+        val bridge = WtrReporterConfigBridge.create(workingDirectory, "", "", listOf(selectedFile), false)
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                await assert.rejects(
+                  import(process.env.WTR_GENERATED_CONFIG_URL),
+                  /The file-scoped WTR run cannot safely narrow this configuration/,
+                );
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
     }
 
     @Test
@@ -454,7 +602,7 @@ class WtrReporterConfigBridgeTest {
         )
         val generatedConfig = Files.readString(bridge.configFile)
 
-        assertTrue(generatedConfig.contains("files: [\"test/example.test.js\"]"))
+        assertTrue(generatedConfig.contains("const selectedFiles = [\"test/example.test.js\"]"))
         assertTrue(generatedConfig.contains("config.groups !== undefined"))
         assertFalse(generatedConfig.contains("applyMochaScope"))
         assertFalse(generatedConfig.contains("grep"))
@@ -587,6 +735,34 @@ class WtrReporterConfigBridgeTest {
         val output = process.inputStream.bufferedReader().use { it.readText() }
         assertTrue("Node config check timed out: $output", completed)
         assertTrue("Node config check failed: $output", process.exitValue() == 0)
+    }
+
+    private fun installGlobbyForTest(workingDirectory: Path) {
+        val runnerDirectory = workingDirectory.resolve("node_modules/@web/test-runner")
+        val runnerEntry = runnerDirectory.resolve("index.cjs")
+        val coreDirectory = runnerDirectory.resolve("node_modules/@web/test-runner-core")
+        val coreEntry = coreDirectory.resolve("index.cjs")
+        val globbyEntry = coreDirectory.resolve("node_modules/globby/index.js")
+        Files.createDirectories(globbyEntry.parent)
+        Files.writeString(runnerDirectory.resolve("package.json"), """{"main":"index.cjs"}""")
+        Files.writeString(runnerEntry, "")
+        Files.writeString(coreDirectory.resolve("package.json"), """{"main":"index.cjs"}""")
+        Files.writeString(coreEntry, "")
+        Files.writeString(globbyEntry, """
+            const { glob } = require('node:fs/promises');
+            module.exports = async (patterns, { cwd }) => {
+              const includes = patterns.filter(pattern => !pattern.startsWith('!'));
+              const excludes = patterns.filter(pattern => pattern.startsWith('!')).map(pattern => pattern.slice(1));
+              const files = new Set();
+              for (const pattern of includes) {
+                for await (const file of glob(pattern, { cwd })) files.add(file.replaceAll(String.fromCharCode(92), '/'));
+              }
+              for (const pattern of excludes) {
+                for await (const file of glob(pattern, { cwd })) files.delete(file.replaceAll(String.fromCharCode(92), '/'));
+              }
+              return [...files];
+            };
+        """.trimIndent())
     }
 
     private fun deleteDirectory(directory: Path) {

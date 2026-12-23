@@ -144,15 +144,65 @@ internal class WtrReporterConfigBridge private constructor(
             val userConfigImport = userConfig?.let { "const configModule = await import(${jsString(it.toUri().toASCIIString())});" }
                 ?: "const configModule = { default: {} };"
             val rerunChecks = if (filesOverride == null) "" else """
-                if (config.groups !== undefined && config.groups !== null && (!Array.isArray(config.groups) || config.groups.length > 0)) {
-                  throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
-                }
-                if (config.rootDir != null && path.resolve(config.rootDir) !== ${jsString(workingDirectory.toString())}) {
+                const effectiveRootDir = ${rootDirOverride?.let(::jsString) ?: "config.rootDir ?? '.'"};
+                if (path.resolve(${jsString(workingDirectory.toString())}, effectiveRootDir) !== ${jsString(workingDirectory.toString())}) {
                   throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
                 }
             """.trimIndent()
-            val filesConfig = filesOverride?.let { files ->
-                "files: ${files.joinToString(prefix = "[", postfix = "]") { jsString(it) }}"
+            val fileScopeSetup = filesOverride?.let { files ->
+                """
+                    const selectedFiles = ${files.joinToString(prefix = "[", postfix = "]") { jsString(it) }};
+                    if (selectedFiles.length === 0) {
+                      throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
+                    }
+                    const normalizedFilePath = file => path.resolve(${jsString(workingDirectory.toString())}, file).split(path.sep).join('/');
+                    let scopedFiles = selectedFiles;
+                    let scopedGroups = config.groups;
+                    if (Array.isArray(config.groups) && config.groups.length > 0) {
+                      const requireFromProject = createRequire(new URL(${jsString(workingDirectory.resolve("package.json").toUri().toASCIIString())}));
+                      const runnerPath = requireFromProject.resolve('@web/test-runner');
+                      const requireFromRunner = createRequire(runnerPath);
+                      const corePath = requireFromRunner.resolve('@web/test-runner-core');
+                      const requireFromCore = createRequire(corePath);
+                      const globbyModule = requireFromCore('globby');
+                      const globby = globbyModule.default ?? globbyModule;
+                      if (typeof globby !== 'function') {
+                        throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
+                      }
+                      const resolveSelectedFiles = async filePatterns => {
+                        const patterns = typeof filePatterns === 'string' ? [filePatterns] : filePatterns;
+                        if (!Array.isArray(patterns) || patterns.length === 0 || patterns.some(pattern => typeof pattern !== 'string')) {
+                          return [];
+                        }
+                        const matches = await globby(patterns, {
+                          cwd: ${jsString(workingDirectory.toString())},
+                          onlyFiles: true,
+                        });
+                        const matchedPaths = new Set(matches.map(normalizedFilePath));
+                        return selectedFiles.filter(file => matchedPaths.has(normalizedFilePath(file)));
+                      };
+                      const groups = [];
+                      for (const group of config.groups) {
+                        const groupFiles = await resolveSelectedFiles(group?.files);
+                        if (groupFiles.length > 0) groups.push({ ...group, files: groupFiles });
+                      }
+                      const hasDefaultFiles = (typeof config.files === 'string' && config.files.length > 0) ||
+                        (Array.isArray(config.files) && config.files.length > 0);
+                      const defaultFiles = hasDefaultFiles ? await resolveSelectedFiles(config.files) : [];
+                      const matchedFiles = new Set([...groups.flatMap(group => group.files), ...defaultFiles].map(normalizedFilePath));
+                      if (selectedFiles.length === 0 || selectedFiles.some(file => !matchedFiles.has(normalizedFilePath(file)))) {
+                        throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
+                      }
+                      if (groups.length === 0 && defaultFiles.length === 0) {
+                        throw new Error(${jsString(FILE_SCOPE_UNSAFE_MESSAGE)});
+                      }
+                      scopedFiles = defaultFiles.length > 0 ? defaultFiles : undefined;
+                      scopedGroups = groups;
+                    }
+                """.trimIndent()
+            }.orEmpty()
+            val filesConfig = filesOverride?.let {
+                listOf("files: scopedFiles", "groups: scopedGroups")
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
             val watchConfig = "watch: $watchOverride"
@@ -250,16 +300,14 @@ internal class WtrReporterConfigBridge private constructor(
             } else {
                 null
             }
-            val configProperties = listOfNotNull(
-                filesConfig,
+            val configProperties = (filesConfig.orEmpty() + listOfNotNull(
                 snapshotsConfig,
                 watchConfig,
                 coverageConfig,
                 ideBrowserLauncherConfig,
                 ideBrowserSourceMapConfig,
                 "reporters",
-            )
-                .joinToString(", ")
+            )).joinToString(", ")
             return """
                 import createTeamCityReporter from ${jsString(reporterFile.toUri().toASCIIString())};
                 $ideBrowserLauncherImport
@@ -278,9 +326,11 @@ internal class WtrReporterConfigBridge private constructor(
                 $ideBrowserSourceRootSetup
                 $ideBrowserSourceMapSetup
                 $ideBrowserLauncherSetup
-                if (typeof config.groups === 'string' || (Array.isArray(config.groups) && config.groups.some(group => group?.reporters !== undefined))) {
+                if ((config.groups !== undefined && config.groups !== null && !Array.isArray(config.groups)) ||
+                    (Array.isArray(config.groups) && config.groups.some(group => group?.reporters !== undefined))) {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
+                $fileScopeSetup
 
                 let reporters;
                 if (config.reporters === undefined || config.reporters === null) {
@@ -362,7 +412,7 @@ internal class WtrReporterConfigBridge private constructor(
         }
 
         private const val FILE_SCOPE_UNSAFE_MESSAGE =
-            "The file-scoped WTR run cannot safely narrow this configuration. Remove configured groups or set rootDir to the run working directory."
+            "The file-scoped WTR run cannot safely narrow this configuration. Ensure every selected file matches a configured group or default files pattern, and set rootDir to the run working directory."
 
         private val DEBUG_TARGET_CHECK = """
             const cliEsbuildTargets = [];

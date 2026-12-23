@@ -250,6 +250,30 @@ class WtrCommandLineBuilderTest {
     }
 
     @Test
+    fun `generated config overrides scoped file arguments while exposing selected paths`() {
+        val projectDirectory = temporaryFolder.newFolder("project")
+        val options = optionsWithRunner(projectDirectory)
+        val generatedConfig = File(projectDirectory, "generated-config.mjs")
+        val selectedFiles = listOf("packages/a/test/one.test.js")
+
+        val command = WtrCommandLineBuilder.build(
+            options,
+            projectDirectory.absolutePath,
+            configPathOverride = generatedConfig.toPath(),
+            filesOverride = selectedFiles,
+        )
+
+        assertEquals(
+            listOf(
+                File(projectDirectory, WtrCommandLineBuilder.DEFAULT_RUNNER_PATH).absolutePath,
+                "--config", generatedConfig.absolutePath,
+            ),
+            command.arguments,
+        )
+        assertEquals(selectedFiles, command.filePatterns)
+    }
+
+    @Test
     fun `legacy gutter grep is ignored for whole-file runs`() {
         val projectDirectory = temporaryFolder.newFolder("project")
         val options = optionsWithRunner(projectDirectory).apply {

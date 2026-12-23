@@ -111,8 +111,8 @@ object WtrCommandLineBuilder {
 
         val arguments = buildList {
             add(runnerScript.toString())
-            addAll(filePatterns)
             val effectiveConfigPath = configPathOverride ?: configPath
+            if (configPathOverride == null || filesOverride == null) addAll(filePatterns)
             if (effectiveConfigPath != null) {
                 add("--config")
                 add(effectiveConfigPath.toString())
