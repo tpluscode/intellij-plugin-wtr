@@ -202,7 +202,7 @@ internal class WtrReporterConfigBridge private constructor(
                 """.trimIndent()
             }.orEmpty()
             val filesConfig = filesOverride?.let {
-                listOf("files: scopedFiles", "groups: scopedGroups")
+                if (debugMode) listOf("files: scopedFiles") else listOf("files: scopedFiles", "groups: scopedGroups")
             }
             val snapshotsConfig = updateSnapshotsOverride?.let { "updateSnapshots: $it" }
             val watchConfig = "watch: $watchOverride"
@@ -273,9 +273,6 @@ internal class WtrReporterConfigBridge private constructor(
                     if (config.browsers != null && (!Array.isArray(config.browsers) || config.browsers.length > 0)) {
                       throw new Error('The IDE browser launcher cannot replace configured WTR browsers. Remove config.browsers for this Debug run.');
                     }
-                    if (config.groups != null && (!Array.isArray(config.groups) || config.groups.length > 0)) {
-                      throw new Error('The IDE browser launcher does not support WTR groups. Remove WTR groups for this Debug run.');
-                    }
                     if (config.testRunnerHtml != null) {
                       throw new Error('The IDE browser launcher does not support a custom testRunnerHtml.');
                     }
@@ -291,6 +288,14 @@ internal class WtrReporterConfigBridge private constructor(
                         ? Math.min(maxBrowserStartTimeout, Math.max(duration, 120000))
                         : 120000;
                     };
+                """.trimIndent()
+            } else {
+                ""
+            }
+            val ideBrowserGroupsSetup = if (debugMode) {
+                """
+                    const { groups: _groups, ...configWithoutGroups } = config;
+                    config = configWithoutGroups;
                 """.trimIndent()
             } else {
                 ""
@@ -317,10 +322,11 @@ internal class WtrReporterConfigBridge private constructor(
                 import { pathToFileURL } from 'node:url';
 
                 $userConfigImport
-                const config = configModule.default;
+                let config = configModule.default;
                 if (!config || typeof config !== 'object' || Array.isArray(config) || typeof config === 'function') {
                   throw new Error('$MANUAL_SETUP_MESSAGE');
                 }
+                $ideBrowserGroupsSetup
                 $rerunChecks
                 $debugTargetCheck
                 $ideBrowserSourceRootSetup

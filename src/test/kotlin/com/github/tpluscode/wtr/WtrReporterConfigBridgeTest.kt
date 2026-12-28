@@ -199,10 +199,10 @@ class WtrReporterConfigBridgeTest {
     }
 
     @Test
-    fun `IDE browser debug bridge rejects project browsers groups and custom runner HTML`() {
+    fun `IDE browser debug bridge keeps project browser and custom runner HTML restrictions`() {
         val workingDirectory = Files.createTempDirectory("wtr-config-test-")
         val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
-        Files.writeString(userConfig, "export default { browsers: [{}], groups: [{ name: 'group' }], testRunnerHtml: 'custom.html', reporters: [] };")
+        Files.writeString(userConfig, "export default { browsers: [{}], testRunnerHtml: 'custom.html', reporters: [] };")
         val bridge = WtrReporterConfigBridge.create(
             workingDirectory,
             "",
@@ -213,8 +213,73 @@ class WtrReporterConfigBridgeTest {
         try {
             val generatedConfig = Files.readString(bridge.configFile)
             assertTrue(generatedConfig.contains("cannot replace configured WTR browsers"))
-            assertTrue(generatedConfig.contains("does not support WTR groups"))
             assertTrue(generatedConfig.contains("does not support a custom testRunnerHtml"))
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `IDE browser debug omits inline groups and preserves top level files`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val originalConfig = """
+            export default {
+              files: 'test/**/*.test.js',
+              groups: [{ name: 'group', files: 'group/**/*.test.js', browsers: ['group-browser'], testRunnerHtml: 'group.html', reporters: [] }],
+              reporters: [],
+            };
+        """.trimIndent()
+        Files.writeString(userConfig, originalConfig)
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            debugMode = true,
+        )
+
+        try {
+            assertEquals(originalConfig, Files.readString(userConfig))
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.groups, undefined);
+                assert.equal(config.files, 'test/**/*.test.js');
+                assert.equal(config.browsers.length, 1);
+                assert.ok(config.reporters.length > 0);
+            """.trimIndent())
+        } finally {
+            bridge.close()
+            deleteDirectory(workingDirectory)
+        }
+    }
+
+    @Test
+    fun `IDE browser debug omits external groups and keeps selected files scoped`() {
+        val workingDirectory = Files.createTempDirectory("wtr-config-test-")
+        val userConfig = workingDirectory.resolve("web-test-runner.config.mjs")
+        val selectedFile = "packages/a/test/one.test.js"
+        Files.writeString(
+            userConfig,
+            "export default { files: 'packages/**/*.test.js', groups: 'groups/*.config.mjs', reporters: [] };",
+        )
+        val bridge = WtrReporterConfigBridge.create(
+            workingDirectory,
+            "",
+            "",
+            filesOverride = listOf(selectedFile),
+            debugMode = true,
+        )
+
+        try {
+            runNode(bridge.configFile, """
+                import assert from 'node:assert/strict';
+                const config = (await import(process.env.WTR_GENERATED_CONFIG_URL)).default;
+                assert.equal(config.groups, undefined);
+                assert.deepEqual(config.files, ['packages/a/test/one.test.js']);
+                assert.equal(config.browsers.length, 1);
+            """.trimIndent())
         } finally {
             bridge.close()
             deleteDirectory(workingDirectory)

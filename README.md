@@ -62,7 +62,7 @@ The **Watch** checkbox is off by default and explicitly disables watch even if t
 
 ### Debug
 
-When the JavaScript and JavaScript Debugger plugins are available, use the run configuration's **Debug** action to start a normal WTR test session in the IDE's JavaScript debugger. Test results continue through WTR's regular reporter, and the IDE launches external browser sessions. Multi-file sessions start sequentially. Debug temporarily disables Watch without changing the saved setting.
+When the JavaScript and JavaScript Debugger plugins are available, use the run configuration's **Debug** action to start a normal WTR test session in the IDE's JavaScript debugger. Test results continue through WTR's regular reporter, and the IDE launches external browser sessions. Multi-file sessions start sequentially. Debug temporarily disables Watch without changing the saved setting. The generated Debug config omits WTR `groups`, so group-specific file patterns and options do not apply; group-only configs should set top-level `files` or select files in the run configuration.
 
 **Emulate Chrome focus during Debug** is an optional setting for focus-dependent tests, such as when awaiting `blur` events. When a WTR session ends, the plugin requests closure of its owned Chrome browser, stops the matching IDE JavaScript Debug session, and removes that session's IDE Debug tab. This does not close the main WTR Run tab, and browser or Debug tabs may still remain open; stop the WTR run to close them. Automatic browser and Debug-tab closure has not been verified in a live IDE session. WTR's `--debug` option only enables diagnostic logging; it is not IDE breakpoint debugging.
 
