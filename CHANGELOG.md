@@ -2,6 +2,14 @@
 
 # Intellij-plugin-wtr Changelog
 
+## [1.2.2](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.2.1...intellij-plugin-wtr-v1.2.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* enable debugging when config contains groups ([9586643](https://github.com/tpluscode/intellij-plugin-wtr/commit/9586643efe21336a24724d0f838464d0fa308029))
+* more reliable group discovery in run configuration ([a949096](https://github.com/tpluscode/intellij-plugin-wtr/commit/a949096455592e59ade8d43fe3c4701b9ac8cad3))
+
 ## [1.2.1](https://github.com/tpluscode/intellij-plugin-wtr/compare/intellij-plugin-wtr-v1.2.0...intellij-plugin-wtr-v1.2.1) (2026-12-23)
 
 
