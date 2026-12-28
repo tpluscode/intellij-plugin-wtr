@@ -52,6 +52,7 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
     private var automaticallySelectedRunner: String? = null
     private var runnerScriptPathByDisplayValue = emptyMap<String, String>()
     private var groupDiscoveryRequest = 0L
+    private var refreshingGroupPopup = false
     private var editorDisposed = false
     private var editorWasDisplayable = false
     internal var isProjectTrusted: () -> Boolean = { TrustedProjects.isProjectTrusted(project) }
@@ -103,7 +104,9 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         })
         refreshRunnerScripts.addActionListener { refreshRunnerScripts() }
         groupSelector.addPopupMenuListener(object : PopupMenuListener {
-            override fun popupMenuWillBecomeVisible(event: PopupMenuEvent) = refreshGroups()
+            override fun popupMenuWillBecomeVisible(event: PopupMenuEvent) {
+                if (!refreshingGroupPopup) refreshGroups()
+            }
 
             override fun popupMenuWillBecomeInvisible(event: PopupMenuEvent) = Unit
 
@@ -231,12 +234,16 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
             groupLoader(nodeExecutable, workingDirectoryPath, config, nodeOptionsValue, runnerPath)
         }.whenComplete { names, failure ->
             ApplicationManager.getApplication().invokeLater({
-                if (!isCurrentGroupRequest(request, requestState)) return@invokeLater
+                if (!isCurrentGroupRequest(request, requestState)) {
+                    if (isCurrentGroupRequestExceptRunnerChange(request, requestState)) refreshGroups()
+                    return@invokeLater
+                }
                 if (failure != null) {
                     val cause = failure.cause ?: failure
                     reportGroupLoadFailure(cause.message ?: "Unable to load WTR groups.")
                 } else {
                     setGroupChoices(names, groupSelector.editor.item?.toString().orEmpty())
+                    refreshVisibleGroupPopup()
                 }
             }, modalityState)
         }
@@ -254,6 +261,13 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         !editorDisposed && !project.isDisposed && isProjectTrusted() &&
             request == groupDiscoveryRequest && state == groupDiscoveryState()
 
+    private fun isCurrentGroupRequestExceptRunnerChange(request: Long, state: List<String>): Boolean {
+        val currentState = groupDiscoveryState()
+        return !editorDisposed && !project.isDisposed && isProjectTrusted() &&
+            request == groupDiscoveryRequest && state.dropLast(1) == currentState.dropLast(1) &&
+            state.lastOrNull() != currentState.lastOrNull()
+    }
+
     private fun reportGroupLoadFailure(message: String) {
         if (project.isDisposed) return
         NotificationGroupManager.getInstance()
@@ -270,6 +284,17 @@ class WtrSettingsEditor(private val project: Project) : SettingsEditor<WtrRunCon
         groupSelector.model = model
         groupSelector.selectedItem = selected
         groupSelector.editor.item = selected
+    }
+
+    private fun refreshVisibleGroupPopup() {
+        if (!groupSelector.isPopupVisible) return
+        refreshingGroupPopup = true
+        try {
+            groupSelector.hidePopup()
+            groupSelector.showPopup()
+        } finally {
+            refreshingGroupPopup = false
+        }
     }
 
     private fun refreshRunnerScripts() {

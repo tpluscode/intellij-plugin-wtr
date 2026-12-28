@@ -13,6 +13,7 @@ import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.event.PopupMenuEvent
 
 class WtrConfigurationTemplateTest : BasePlatformTestCase() {
@@ -318,6 +319,98 @@ class WtrConfigurationTemplateTest : BasePlatformTestCase() {
         }
         assertEquals("custom-group", editor.groupSelector.editor.item)
         assertTrue(groupChoices(editor).contains("custom-group"))
+    }
+
+    fun testOpeningGroupDropdownLoadsGroupsFromAutomaticallyDiscoveredConfig() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val projectRoot = Files.createTempDirectory("wtr-auto-group-config-")
+        Files.writeString(
+            projectRoot.resolve("web-test-runner.config.mjs"),
+            "export default { files: 'test/**/*.test.js', groups: [{ name: 'unit' }, { name: 'browser' }] };",
+        )
+        editor.isProjectTrusted = { true }
+        editor.projectBasePathResolver = { projectRoot }
+        editor.nodeExecutableResolver = { "node" }
+        editor.resetFrom(configuration)
+
+        val modalEntity = Any()
+        LaterInvocator.enterModal(modalEntity)
+        try {
+            openGroupDropdown(editor)
+
+            PlatformTestUtil.waitWithEventsDispatching("Groups from the discovered WTR config were not loaded", {
+                groupChoices(editor).containsAll(listOf("default", "unit", "browser"))
+            }, 10)
+        } finally {
+            LaterInvocator.leaveModal(modalEntity)
+        }
+    }
+
+    fun testGroupLoadingRetriesWhenRunnerDiscoveryChangesTheEffectiveRunner() {
+        val configuration = WtrConfigurationFactory(WtrConfigurationType())
+            .createTemplateConfiguration(myFixture.project) as WtrRunConfiguration
+        val editor = WtrSettingsEditor(myFixture.project)
+        val projectRoot = Files.createTempDirectory("wtr-group-runner-race-")
+        Files.writeString(
+            projectRoot.resolve("web-test-runner.config.mjs"),
+            "export default { groups: [{ name: 'unit' }] };",
+        )
+        val runnerPath = projectRoot.resolve("custom-runner.js")
+        Files.writeString(runnerPath, "")
+        val runnerDiscoveryStarted = CountDownLatch(1)
+        val releaseRunnerDiscovery = CountDownLatch(1)
+        val firstLoadStarted = CountDownLatch(1)
+        val releaseFirstLoad = CountDownLatch(1)
+        val secondLoadStarted = CountDownLatch(1)
+        val loadCount = AtomicInteger()
+        val secondLoadRunner = AtomicReference<Path?>()
+        editor.isProjectTrusted = { true }
+        editor.projectBasePathResolver = { projectRoot }
+        editor.nodeExecutableResolver = { "node" }
+        editor.runnerDiscovery = { _, _ ->
+            runnerDiscoveryStarted.countDown()
+            check(releaseRunnerDiscovery.await(5, TimeUnit.SECONDS))
+            listOf(runnerPath)
+        }
+        editor.groupLoader = { _, _, _, _, runner ->
+            if (loadCount.incrementAndGet() == 1) {
+                firstLoadStarted.countDown()
+                check(releaseFirstLoad.await(5, TimeUnit.SECONDS))
+                listOf("stale-group")
+            } else {
+                secondLoadRunner.set(runner)
+                secondLoadStarted.countDown()
+                listOf("fresh-group")
+            }
+        }
+
+        val modalEntity = Any()
+        LaterInvocator.enterModal(modalEntity)
+        try {
+            editor.resetFrom(configuration)
+            assertTrue("Runner discovery did not start.", runnerDiscoveryStarted.await(5, TimeUnit.SECONDS))
+            openGroupDropdown(editor)
+            assertTrue("The initial group load did not start.", firstLoadStarted.await(5, TimeUnit.SECONDS))
+            releaseRunnerDiscovery.countDown()
+            PlatformTestUtil.waitWithEventsDispatching("The runner selection was not refreshed", {
+                editor.runnerScriptSelector.editor.item == "custom-runner.js"
+            }, 5)
+            releaseFirstLoad.countDown()
+            PlatformTestUtil.waitWithEventsDispatching("The group load was not retried with the discovered runner", {
+                secondLoadStarted.count == 0L
+            }, 5)
+            PlatformTestUtil.waitWithEventsDispatching("The refreshed WTR group choices were not loaded", {
+                groupChoices(editor).contains("fresh-group")
+            }, 5)
+            assertEquals(runnerPath, secondLoadRunner.get())
+            assertFalse(groupChoices(editor).contains("stale-group"))
+        } finally {
+            releaseRunnerDiscovery.countDown()
+            releaseFirstLoad.countDown()
+            LaterInvocator.leaveModal(modalEntity)
+        }
     }
 
     fun testOpeningGroupDropdownDoesNotEvaluateConfigInUntrustedProject() {

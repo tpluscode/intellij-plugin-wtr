@@ -42,7 +42,7 @@ Run configurations let you set:
 | `NODE_OPTIONS` | Set Node.js options for this run. |
 | WTR config | Select a config explicitly when needed; otherwise WTR uses its normal config discovery. |
 | Test files | Enter files or globs to run. |
-| Test group | Open the dropdown to load or refresh groups from the selected WTR config. Loading evaluates its JavaScript in the background only for trusted projects. Manually entered groups are retained if loading fails or the config cannot be read. |
+| Test group | Open the dropdown to load or refresh groups from the selected WTR config. Loading evaluates its JavaScript in the background only for trusted projects, and the open dropdown refreshes when loading finishes. If runner discovery completes during a load, the groups are retried with the discovered runner. Manually entered groups are retained if loading fails or the config cannot be read. |
 | Browser | Use the WTR config, Puppeteer, or Playwright with Chromium, Firefox, or WebKit. |
 | Additional arguments | Pass other WTR options. When a dedicated field is set, do not repeat the same option here. |
 
