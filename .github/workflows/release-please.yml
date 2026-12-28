@@ -1,8 +1,9 @@
 name: Release Please
 on:
-  push:
-    branches:
-      - master
+  workflow_run:
+    workflows: [ Build ]
+    types: [ completed ]
+    branches: [ master ]
 
 permissions:
   contents: write
@@ -12,16 +13,28 @@ jobs:
   release-please:
     name: Release Please
     runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' && github.event.workflow_run.head_repository.full_name == github.repository }}
     outputs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@v5
         id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      - name: Confirm release matches the verified commit
+        if: ${{ steps.release.outputs.releases_created == 'true' }}
+        env:
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$RELEASE_SHA" != "$VERIFIED_SHA" ]]; then
+            echo "::error::Release SHA $RELEASE_SHA does not match verified commit $VERIFIED_SHA"
+            exit 1
+          fi
 
   publish:
     name: Publish Plugin to JetBrains Marketplace

@@ -89,7 +89,7 @@ node --test test/*.test.cjs
 
 Plugin verification targets the unified IntelliJ IDEA distribution (including its free edition) and WebStorm at the configured platform version.
 
-The [Build workflow](.github/workflows/build.yml) runs on `master` pushes and pull requests to build, test, and verify the plugin. The [Release Please workflow](.github/workflows/release-please.yml) opens release pull requests from conventional commits and creates a GitHub release when one is merged, calculating versions from the unreleased `0.0.0` baseline. It then calls the reusable [Publish workflow](.github/workflows/publish.yml) to publish the plugin and upload the distribution. Configure an existing Marketplace listing and these repository secrets before releasing; signing secrets are needed only when signing the plugin:
+The [Build workflow](.github/workflows/build.yml) runs on `master` pushes and pull requests. After a successful Build for a push to `master`, the [Release Please workflow](.github/workflows/release-please.yml) opens release pull requests from conventional commits and creates a GitHub release when one is merged, calculating versions from the unreleased `0.0.0` baseline. It then calls the reusable [Publish workflow](.github/workflows/publish.yml) to publish the plugin and upload the distribution. Configure an existing Marketplace listing and these repository secrets before releasing; signing secrets are needed only when signing the plugin:
 
 | Secret | Purpose |
 | --- | --- |

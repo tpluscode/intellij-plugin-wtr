@@ -7,6 +7,12 @@ on:
         required: false
         type: string
         default: ''
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag to publish
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -52,4 +58,5 @@ jobs:
       - name: Upload Release Asset
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ inputs.ref || github.ref_name }}" ./build/distributions/*
+          RELEASE_TAG: ${{ inputs.ref || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" ./build/distributions/*
